@@ -125,7 +125,7 @@ export function Shell({
         </Tabs>
         <Stack spacing={2}>{children(idx)}</Stack>
         <Typography display="block" variant="caption" color="text.secondary" mt={4} align="center">
-          OpenPDrive-1.0.0（Powered by Cloudreve）
+          OpenPDrive-1.1.0（Powered by Cloudreve）
         </Typography>
       </Container>
     </PageContainer>

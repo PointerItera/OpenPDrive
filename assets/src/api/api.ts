@@ -113,13 +113,14 @@ import {
   TaskResponse,
 } from "./workflow.ts";
 
-export function getSiteConfig(section: string): ThunkResponse<SiteConfig> {
+export function getSiteConfig(section: string, retry = false): ThunkResponse<SiteConfig> {
   return async (dispatch, _getState) => {
     return await dispatch(
       send(
         "/site/config/" + section,
         {
           method: "GET",
+          params: retry ? { _retry: Date.now() } : undefined,
         },
         {
           ...defaultOpts,

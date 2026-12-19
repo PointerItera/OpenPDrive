@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -22,6 +23,8 @@ func opsStore(c *gin.Context) operations.Store {
 }
 func opsResult(c *gin.Context, data any, err error) {
 	switch {
+	case errors.Is(err, operations.ErrGroup), errors.Is(err, operations.ErrPeriod), errors.Is(err, operations.ErrCurrent), errors.Is(err, operations.ErrFunds), errors.Is(err, operations.ErrRefund):
+		c.JSON(200, serializer.ParamErr(c, err.Error(), nil))
 	case errors.Is(err, operations.ErrConflict):
 		c.JSON(200, serializer.ErrWithDetails(c, 409, "记录已处理、重复提交或已失效，请刷新后重试。", nil))
 	case err != nil:
@@ -73,8 +76,61 @@ func OperationsList(kind string, personal bool) gin.HandlerFunc {
 	}
 }
 func ListPlans(c *gin.Context) {
-	plans, err := opsStore(c).Plans(c)
-	opsResult(c, plans, err)
+	s := opsStore(c)
+	def := dependency.FromContext(c).SettingProvider().DefaultGroup(c)
+	groups, e := s.SaleGroups(c, def)
+	if e != nil {
+		opsResult(c, nil, e)
+		return
+	}
+	plans, e := s.Plans(c)
+	if e != nil {
+		opsResult(c, nil, e)
+		return
+	}
+	valid := map[int]operations.GroupChoice{}
+	for _, g := range groups {
+		valid[g.ID] = g
+	}
+	out := []operations.Plan{}
+	for _, p := range plans {
+		if g, ok := valid[p.GroupID]; ok {
+			p.GroupName = g.Name
+			p.Capacity = g.Capacity
+			out = append(out, p)
+		} else if p.GroupID == 0 || strings.Contains(c.FullPath(), "/admin/") {
+			out = append(out, p)
+		}
+	}
+	opsResult(c, out, nil)
+}
+func PlanGroups(c *gin.Context) {
+	groups, e := opsStore(c).SaleGroups(c, dependency.FromContext(c).SettingProvider().DefaultGroup(c))
+	opsResult(c, groups, e)
+}
+func Membership(c *gin.Context) {
+	s := opsStore(c)
+	me := inventory.UserFromContext(c)
+	m, e := s.Subscription(c, me.ID)
+	if e != nil {
+		opsResult(c, nil, e)
+		return
+	}
+	var balance int64
+	e = s.One(c, "SELECT COALESCE(MAX(balance),0) FROM opd_wallet WHERE uid=?", []any{me.ID}, &balance)
+	opsResult(c, gin.H{"balance": balance, "membership": m, "can_buy": operations.CanPurchase(me), "current_group": me.GroupUsers}, e)
+}
+func RedeemPlan(c *gin.Context) {
+	id, ok := opsID(c)
+	if !ok {
+		return
+	}
+	var input operations.Purchase
+	if !opsInput(c, &input) {
+		return
+	}
+	e := opsStore(c).Purchase(c, inventory.UserFromContext(c).ID, dependency.FromContext(c).SettingProvider().DefaultGroup(c), id, input, time.Now().UnixMilli())
+	opsResult(c, nil, e)
 }
 func AddPlan(c *gin.Context) {
 	var p operations.Plan
@@ -83,11 +139,11 @@ func AddPlan(c *gin.Context) {
 	}
 	p.Title = strings.TrimSpace(p.Title)
 	p.Instructions = strings.TrimSpace(p.Instructions)
-	if !opsText(p.Title, 80) || !opsText(p.Instructions, 800) || p.GB < 1 || p.GB > 102400 || p.Cents < 1 || p.Cents > 99999999 {
-		c.JSON(200, serializer.ParamErr(c, "请填写有效的套餐名称、容量、价格和收款说明", nil))
+	if !opsText(p.Title, 80) || (p.Instructions != "" && !opsText(p.Instructions, 800)) || p.GroupID <= 3 || (p.Monthly <= 0 && p.Yearly <= 0) {
+		c.JSON(200, serializer.ParamErr(c, "请选择会员组并填写套餐名称及月付或年付积分", nil))
 		return
 	}
-	opsResult(c, nil, opsStore(c).AddPlan(c, p))
+	opsResult(c, nil, opsStore(c).Publish(c, p, dependency.FromContext(c).SettingProvider().DefaultGroup(c)))
 }
 func RetirePlan(c *gin.Context) {
 	if id, ok := opsID(c); ok {

@@ -64,6 +64,15 @@ func (s Store) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, ddl := range []string{
+		"CREATE TABLE IF NOT EXISTS opd_group_plans(plan_id BIGINT PRIMARY KEY,gid BIGINT NOT NULL,monthly BIGINT NOT NULL,yearly BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_group_orders(order_id BIGINT PRIMARY KEY,gid BIGINT NOT NULL,group_name TEXT NOT NULL,cycle VARCHAR(8) NOT NULL,points BIGINT NOT NULL,starts_ms BIGINT NOT NULL,ends_ms BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_memberships(uid BIGINT PRIMARY KEY,gid BIGINT NOT NULL,prior_gid BIGINT NOT NULL,ends_ms BIGINT NOT NULL)",
+	} {
+		if _, e := s.DB.ExecContext(ctx, ddl); e != nil {
+			return e
+		}
+	}
 	return s.migrateDrive(ctx, id)
 }
 
@@ -83,6 +92,11 @@ func (s Store) exec(ctx context.Context, q string, args ...any) error {
 }
 
 type Plan struct {
+	GroupID      int    `json:"group_id"`
+	GroupName    string `json:"group_name"`
+	Capacity     int64  `json:"capacity"`
+	Monthly      int64  `json:"monthly"`
+	Yearly       int64  `json:"yearly"`
 	ID           int64  `json:"id"`
 	Title        string `json:"title"`
 	GB           int    `json:"gb"`
@@ -91,7 +105,7 @@ type Plan struct {
 }
 
 func (s Store) Plans(ctx context.Context) ([]Plan, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,title,gb,cents,instructions FROM disk_plans WHERE active=1 ORDER BY id DESC")
+	rows, err := s.DB.QueryContext(ctx, "SELECT p.id,p.title,p.gb,p.cents,p.instructions,COALESCE(g.gid,0),COALESCE(g.monthly,0),COALESCE(g.yearly,0) FROM disk_plans p LEFT JOIN opd_group_plans g ON g.plan_id=p.id WHERE p.active=1 ORDER BY p.id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +113,7 @@ func (s Store) Plans(ctx context.Context) ([]Plan, error) {
 	plans := []Plan{}
 	for rows.Next() {
 		var p Plan
-		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions, &p.GroupID, &p.Monthly, &p.Yearly); err != nil {
 			return nil, err
 		}
 		plans = append(plans, p)
@@ -118,7 +132,7 @@ func (s Store) Retire(ctx context.Context, id int64) error {
 func (s Store) Order(ctx context.Context, user int, plan int64) error {
 	now := time.Now().UnixMilli()
 	return s.exec(ctx, `INSERT INTO disk_orders(buyer,plan_id,title,gb,cents,instructions,state,created_ms,changed_ms,pending_key)
- SELECT ?,id,title,gb,cents,instructions,'pending',?,?,? FROM disk_plans WHERE id=? AND active=1`, user, now, now, fmt.Sprintf("%d/%d", user, plan), plan)
+ SELECT ?,id,title,gb,cents,instructions,'pending',?,?,? FROM disk_plans WHERE id=? AND active=1 AND gb>0 AND cents>0`, user, now, now, fmt.Sprintf("%d/%d", user, plan), plan)
 }
 
 // Paid orders are the storage entitlement. Conditional transitions prevent
@@ -138,6 +152,15 @@ func (s Store) ChangeOrder(ctx context.Context, actor int, id int64, state strin
 		args = append(args, actor)
 	} else if state != "paid" && state != "cancelled" && state != "refunded" {
 		return ErrConflict
+	}
+	if state == "refunded" {
+		var count int
+		if err := s.One(ctx, "SELECT COUNT(*) FROM opd_group_orders WHERE order_id=?", []any{id}, &count); err != nil {
+			return err
+		}
+		if count > 0 {
+			return s.refundGroup(ctx, actor, id, 2, time.Now().UnixMilli())
+		}
 	}
 	return s.exec(ctx, q, args...)
 }
@@ -241,7 +264,7 @@ func (s Store) List(ctx context.Context, kind string, f Filter) (Page, error) {
 	var cols, from, actor, state, search string
 	switch kind {
 	case "orders":
-		cols = "r.id,r.title,r.gb,r.cents,r.instructions,r.state,r.created_ms,r.changed_ms,r.operator_id"
+		cols = "r.id,r.title,r.gb,r.cents,r.instructions,r.state,r.created_ms,r.changed_ms,r.operator_id,m.group_name,m.cycle,m.points,m.starts_ms,m.ends_ms"
 		from = "disk_orders"
 		actor = "buyer"
 		state = "state"
@@ -261,7 +284,11 @@ func (s Store) List(ctx context.Context, kind string, f Filter) (Page, error) {
 	default:
 		return Page{}, ErrConflict
 	}
-	base := " FROM " + from + " r LEFT JOIN users u ON u.id=r." + actor + " WHERE 1=1"
+	base := " FROM " + from + " r LEFT JOIN users u ON u.id=r." + actor
+	if kind == "orders" {
+		base += " LEFT JOIN opd_group_orders m ON m.order_id=r.id"
+	}
+	base += " WHERE 1=1"
 	args := []any{}
 	add := func(cond string, v any) { base += " AND " + cond; args = append(args, v) }
 	if f.User > 0 {

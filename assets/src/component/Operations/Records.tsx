@@ -49,6 +49,11 @@ type Row = {
   operator_id: number;
   title: string;
   gb: number;
+  group_name?: string;
+  cycle?: "month" | "year";
+  points?: number;
+  starts_ms: number;
+  ends_ms: number;
   cents: number;
   instructions: string;
   share_code: string;
@@ -143,7 +148,7 @@ function Detail({
   const [busy, setBusy] = useState(false);
   const actions: Record<string, string> = {
     paid: "确认收款",
-    refunded: "登记退款",
+    refunded: r.cycle ? "退回积分" : "登记退款",
     cancelled: "取消订单",
     dismissed: "驳回举报",
     resolved: "标记已处理",
@@ -151,7 +156,9 @@ function Detail({
   };
   const descriptions: Record<string, string> = {
     paid: "请先核实线下款项已到账。确认后立即增加该用户的存储额度。",
-    refunded: "请先完成线下退款。确认后收回此订单增加的容量，用户已有文件会保留。",
+    refunded: r.cycle
+      ? "将全额退回本单积分，并撤销本次会员期限。仅支持从最新有效订单开始退款。"
+      : "请先完成线下退款。确认后收回此订单增加的容量，用户已有文件会保留。",
     cancelled: "取消后，此订单无法再确认收款。",
     dismissed: "举报人可以看到驳回原因，分享链接保持可用。",
     resolved: "举报人可以看到处理结果，分享链接保持可用。",
@@ -179,7 +186,7 @@ function Detail({
         ? personal
           ? ["cancelled"]
           : ["cancelled", "paid"]
-        : r.state === "paid" && !personal
+        : r.state === "paid" && !personal && (!r.cycle || r.ends_ms > Date.now())
           ? ["refunded"]
           : []
       : kind === "reports" && r.state === "pending" && !personal
@@ -196,9 +203,21 @@ function Detail({
         {detailLine("状态", badge(kind, r.state || r.outcome))}
         {kind === "orders" && (
           <>
-            {detailLine("套餐", r.title + " · " + r.gb + " GB")}
-            {detailLine("订单金额", money(r.cents))}
-            {detailLine("付款说明", r.instructions)}
+            {r.cycle ? (
+              <>
+                {detailLine("套餐", r.title + " · " + r.group_name)}
+                {detailLine("周期", r.cycle === "month" ? "月付" : "年付")}
+                {detailLine("支付积分", r.points?.toLocaleString())}
+                {detailLine("购买时段", date(r.starts_ms) + " — " + date(r.ends_ms))}
+                {r.instructions && detailLine("权益说明", r.instructions)}
+              </>
+            ) : (
+              <>
+                {detailLine("套餐", r.title + " · " + r.gb + " GB")}
+                {detailLine("订单金额", money(r.cents))}
+                {detailLine("付款说明", r.instructions)}
+              </>
+            )}
             {r.state === "pending" && personal && (
               <Alert severity="info" sx={{ mt: 2 }}>
                 请按说明线下付款并备注订单号 #{r.id}，管理员确认后自动扩容。
@@ -351,7 +370,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
   }, [dispatch, kind, personal, revision]);
   const titles =
     kind === "orders"
-      ? ["订单号", "扩容套餐", "金额"]
+      ? ["订单号", "套餐", "实付"]
       : kind === "events"
         ? ["事件", "对象", "来源 IP"]
         : ["举报编号", "分享内容", "原因"];
@@ -367,6 +386,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
       {!personal && <PageHeader title={heading} secondaryAction={add} onRefresh={refresh} loading={busy} />}
       {kind === "orders" && (
         <PlanPanel
+          revision={revision}
           personal={personal}
           create={create}
           close={() => setCreate(false)}
@@ -502,10 +522,10 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
                           <TableCell>
                             {r.title}
                             <Typography variant="body2" color="text.secondary">
-                              {r.gb} GB
+                              {r.cycle ? r.group_name + " · " + (r.cycle === "month" ? "月付" : "年付") : r.gb + " GB"}
                             </Typography>
                           </TableCell>
-                          <TableCell>{money(r.cents)}</TableCell>
+                          <TableCell>{r.cycle ? r.points?.toLocaleString() + " 积分" : money(r.cents)}</TableCell>
                         </>
                       ) : kind === "reports" ? (
                         <>

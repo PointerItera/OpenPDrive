@@ -46,6 +46,7 @@ var audited = map[string][2]string{
 	"POST /admin/reports/:id":         {"report", "审核举报"},
 	"POST /admin/plans":               {"order", "上架套餐"},
 	"DELETE /admin/plans/:id":         {"order", "下架套餐"},
+	"POST /plans/:id/redeem":          {"order", "积分购买用户组"},
 	"POST /orders/:id":                {"order", "提交订单"},
 	"DELETE /orders/:id":              {"order", "取消订单"},
 	"POST /admin/orders/:id":          {"order", "更新订单"},

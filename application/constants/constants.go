@@ -5,7 +5,7 @@ package constants
 // BackendVersion 当前后端版本号
 var BackendVersion = "4.20.0"
 
-const ProductVersion = "OpenPDrive-1.0.0（Powered by Cloudreve）"
+const ProductVersion = "OpenPDrive-1.1.0（Powered by Cloudreve）"
 
 // IsPro 是否为Pro版本
 var IsPro = "false"

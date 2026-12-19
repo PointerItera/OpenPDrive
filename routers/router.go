@@ -887,6 +887,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			drive.PUT("/storage", middleware.RequiredScopes(types.ScopeFilesRead, types.ScopeFilesWrite), controllers.DriveStorage(false))
 			announcements := &controllers.Announcements{}
 			auth.GET("plans", middleware.RequiredScopes(types.ScopeUserInfoRead), controllers.ListPlans)
+			auth.GET("membership", middleware.RequiredScopes(types.ScopeUserInfoRead), controllers.Membership)
+			auth.POST("plans/:id/redeem", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.RedeemPlan)
 			auth.GET("orders", middleware.RequiredScopes(types.ScopeUserInfoRead), controllers.OperationsList("orders", true))
 			auth.POST("orders/:id", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.PlaceOrder)
 			auth.DELETE("orders/:id", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.ChangeOrder(false))
@@ -910,6 +912,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				admin.GET("orders", controllers.OperationsList("orders", false))
 				admin.GET("reports", controllers.OperationsList("reports", false))
 				admin.GET("events", controllers.OperationsList("events", false))
+				admin.GET("plans", controllers.ListPlans)
+				admin.GET("plan-groups", controllers.PlanGroups)
 				admin.POST("plans", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.AddPlan)
 				admin.DELETE("plans/:id", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.RetirePlan)
 				admin.POST("orders/:id", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.ChangeOrder(true))

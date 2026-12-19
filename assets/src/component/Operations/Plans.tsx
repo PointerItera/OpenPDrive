@@ -3,194 +3,416 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  MenuItem,
   Paper,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
+import { Link } from "react-router-dom";
 import { enqueueSnackbar } from "notistack";
 import { send } from "../../api/request";
 import { useAppDispatch } from "../../redux/hooks";
+import { updateSiteConfig } from "../../redux/thunks/site";
 import { money } from "./Records";
-type Plan = { id: number; title: string; gb: number; cents: number; instructions: string };
+
+type Group = { id: number; name: string; capacity: number };
+type Plan = {
+  id: number;
+  title: string;
+  gb: number;
+  cents: number;
+  instructions: string;
+  group_id: number;
+  group_name: string;
+  capacity: number;
+  monthly: number;
+  yearly: number;
+};
+type Member = {
+  balance: number;
+  current_group: number;
+  can_buy: boolean;
+  membership: { group_id: number; group_name: string; expires_ms: number };
+};
+const amount = (v: number) => v.toLocaleString("zh-CN") + " 积分";
+const capacity = (v: number) =>
+  v > 0 ? (v / 1073741824).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " GB" : "容量按用户组设置";
+const time = (v: number) => new Date(v).toLocaleString("zh-CN", { hour12: false });
+const validPrice = (v: string) => !v || /^[1-9]\d{0,7}$/.test(v);
 export function PlanPanel({
   personal,
   create,
   close,
   refresh,
+  revision,
 }: {
   personal: boolean;
   create: boolean;
   close: () => void;
   refresh: () => void;
+  revision: number;
 }) {
   const dispatch = useAppDispatch();
-  const [plans, setPlans] = useState<Plan[]>();
-  const [plan, setPlan] = useState<Plan>();
-  const [title, setTitle] = useState("");
-  const [gb, setGb] = useState("");
-  const [price, setPrice] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [reload, setReload] = useState(0);
+  const [plans, setPlans] = useState<Plan[]>(),
+    [groups, setGroups] = useState<Group[]>(),
+    [member, setMember] = useState<Member>();
+  const [plan, setPlan] = useState<Plan>(),
+    [period, setPeriod] = useState<"month" | "year">("month");
+  const [title, setTitle] = useState(""),
+    [gid, setGid] = useState(""),
+    [monthly, setMonthly] = useState(""),
+    [yearly, setYearly] = useState(""),
+    [instructions, setInstructions] = useState("");
+  const [key, setKey] = useState(""),
+    [busy, setBusy] = useState(false),
+    [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true;
-    dispatch(send<Plan[]>("/plans"))
-      .then((items) => {
-        if (active) setPlans(items);
+    let alive = true;
+    setFailed(false);
+    dispatch(send<Plan[]>(personal ? "/plans" : "/admin/plans"))
+      .then((v) => {
+        if (alive) setPlans(v);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    if (personal)
+      dispatch(send<Member>("/membership"))
+        .then((v) => {
+          if (alive) setMember(v);
+        })
+        .catch(() => {
+          if (alive) setFailed(true);
+        });
+    if (create)
+      dispatch(send<Group[]>("/admin/plan-groups"))
+        .then((v) => {
+          if (alive) setGroups(v);
+        })
+        .catch(() => {
+          if (alive) setFailed(true);
+        });
     return () => {
-      active = false;
+      alive = false;
     };
-  }, [dispatch, reload]);
-  const valid =
-    title.trim() &&
-    instructions.trim() &&
-    Number.isInteger(Number(gb)) &&
-    Number(gb) > 0 &&
-    Number(gb) <= 102400 &&
-    /^\d{1,6}(\.\d{1,2})?$/.test(price) &&
-    Number(price) > 0;
+  }, [dispatch, personal, create, revision]);
+  const valid = !!(title.trim() && gid && (monthly || yearly) && validPrice(monthly) && validPrice(yearly));
+  const active = member?.membership;
+  const price = plan ? (period === "month" ? plan.monthly : plan.yearly) : 0;
+  const insufficient = !!(personal && plan?.group_id && member && price > member.balance);
   const reset = () => {
     setPlan(undefined);
     close();
   };
+  const choose = (p: Plan) => {
+    setPlan(p);
+    setPeriod(p.monthly ? "month" : "year");
+    if (personal && p.group_id)
+      setKey(Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(""));
+  };
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
     try {
+      let notice = "";
       if (create) {
         await dispatch(
           send("/admin/plans", {
             method: "POST",
             data: {
               title: title.trim(),
+              group_id: Number(gid),
+              monthly: Number(monthly),
+              yearly: Number(yearly),
               instructions: instructions.trim(),
-              gb: Number(gb),
-              cents: Math.round(Number(price) * 100),
             },
           }),
         );
         setTitle("");
-        setPrice("");
-        setGb("");
+        setGid("");
+        setMonthly("");
+        setYearly("");
         setInstructions("");
-      } else if (plan) {
+        notice = "套餐已上架";
+      } else if (plan && !personal) {
+        await dispatch(send("/admin/plans/" + plan.id, { method: "DELETE" }));
+        notice = "套餐已下架";
+      } else if (plan?.group_id && member) {
         await dispatch(
-          send((personal ? "/orders/" : "/admin/plans/") + plan.id, { method: personal ? "POST" : "DELETE" }),
+          send("/plans/" + plan.id + "/redeem", {
+            method: "POST",
+            data: { cycle: period, request_id: key, points: price, expected_expiry: member.membership.expires_ms },
+          }),
         );
-      }
-      enqueueSnackbar(create ? "套餐已上架" : personal ? "已下单，请按订单说明线下付款" : "套餐已下架", {
-        variant: "success",
-      });
+        notice = "已支付 " + amount(price) + "，会员有效期已更新";
+        void Promise.resolve(dispatch(updateSiteConfig())).catch(() => {});
+      } else if (plan && !plan.group_id) {
+        await dispatch(send("/orders/" + plan.id, { method: "POST" }));
+        notice = "已下单，请按订单说明线下付款";
+      } else return;
+      enqueueSnackbar(notice, { variant: "success" });
       reset();
-      setReload((x) => x + 1);
       refresh();
     } catch {
-      /* Request errors are shown by Cloudreve. */
+      refresh();
     } finally {
       setBusy(false);
     }
   };
   return (
     <Box sx={{ mb: 3 }}>
-      <Typography variant="h6" sx={{ mb: 1.5 }}>
-        {personal ? "存储空间扩容" : "在售套餐"}
-      </Typography>
-      {plans?.length === 0 && (
-        <Alert severity="info">
-          {personal ? "暂无在售套餐，可在下方查看历史订单。" : "创建套餐并填写线下付款说明，用户即可在个人设置中下单。"}
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: 1.5, flexWrap: "wrap" }}>
+        <Typography variant="h6" sx={{ flexGrow: 1 }}>
+          {personal ? "会员套餐" : "在售套餐"}
+        </Typography>
+        {personal && member && (
+          <>
+            <Typography variant="body2">余额 {amount(member.balance)}</Typography>
+            <Button size="small" component={Link} to="/wallet">
+              充值积分
+            </Button>
+          </>
+        )}
+      </Stack>
+      {personal && !!active?.group_id && (
+        <Alert severity="success" sx={{ mb: 1.5 }}>
+          {active.group_name} 有效至 {time(active.expires_ms)}。续费从到期日顺延，到期后自动恢复原组。
         </Alert>
       )}
-      <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,260px),1fr))" }}>
-        {plans?.map((p) => (
-          <Paper key={p.id} variant="outlined" sx={{ p: 2, borderRadius: 1.5 }}>
-            <Typography fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
-              {p.title}
-            </Typography>
-            <Stack direction="row" sx={{ mt: 1, alignItems: "center", gap: 1 }}>
-              <Typography variant="h6" color="primary">
-                {p.gb} GB
+      {failed && (
+        <Alert severity="error" action={<Button onClick={refresh}>重试</Button>}>
+          无法获取套餐信息
+        </Alert>
+      )}
+      {plans?.length === 0 && (
+        <Alert severity="info">
+          {personal
+            ? "暂无在售套餐，可在下方查看历史订单。"
+            : "选择会员用户组并设置月付或年付积分，用户即可用余额购买。"}
+        </Alert>
+      )}
+      <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,280px),1fr))" }}>
+        {plans?.map((p) => {
+          const renewing = !!p.group_id && active?.group_id === p.group_id;
+          const blocked =
+            personal &&
+            !!p.group_id &&
+            (!member?.can_buy || (!renewing && (!!active?.group_id || member.current_group === p.group_id)));
+          return (
+            <Paper
+              key={p.id}
+              variant="outlined"
+              sx={{ p: 2.3, borderRadius: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}
+            >
+              <Stack direction="row" alignItems="center" gap={1}>
+                <Typography fontWeight={600} sx={{ overflowWrap: "anywhere", flex: 1 }}>
+                  {p.title}
+                </Typography>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={p.group_id ? p.group_name || "用户组已失效" : "旧版扩容包"}
+                />
+              </Stack>
+              <Typography
+                color="text.secondary"
+                variant="body2"
+                sx={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+              >
+                {p.group_id ? [capacity(p.capacity), p.instructions].filter(Boolean).join(" · ") : p.gb + " GB"}
               </Typography>
-              <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                {money(p.cents)}
-              </Typography>
-              <Button size="small" onClick={() => setPlan(p)} variant={personal ? "outlined" : "text"}>
-                {personal ? "立即扩容" : "下架"}
-              </Button>
-            </Stack>
-          </Paper>
-        ))}
+              <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5, mt: "auto" }}>
+                {!!p.monthly && (
+                  <Typography color="primary" fontWeight={600}>
+                    {amount(p.monthly)} / 月
+                  </Typography>
+                )}
+                {!!p.yearly && (
+                  <Typography color="primary" fontWeight={600}>
+                    {amount(p.yearly)} / 年
+                  </Typography>
+                )}
+                {!p.group_id && <Typography>{money(p.cents)}</Typography>}
+                <Button
+                  sx={{ ml: "auto" }}
+                  variant={personal ? "contained" : "text"}
+                  size="small"
+                  disabled={blocked}
+                  onClick={() => choose(p)}
+                >
+                  {!personal
+                    ? "下架"
+                    : !p.group_id
+                      ? "立即扩容"
+                      : renewing
+                        ? "续费"
+                        : blocked
+                          ? "当前组不可购买"
+                          : "用积分购买"}
+                </Button>
+              </Stack>
+            </Paper>
+          );
+        })}
       </Box>
       <Dialog open={create || !!plan} fullWidth maxWidth="xs" onClose={() => !busy && reset()}>
-        <DialogTitle>{create ? "新建扩容套餐" : personal ? "确认订单" : "下架套餐？"}</DialogTitle>
+        <DialogTitle>{create ? "新建用户组套餐" : personal ? "确认订单" : "下架套餐？"}</DialogTitle>
         <DialogContent dividers>
           {create ? (
             <Stack spacing={2.5} sx={{ py: 1 }}>
               <TextField
                 label="套餐名称"
                 size="small"
-                inputProps={{ maxLength: 80 }}
                 value={title}
+                inputProps={{ maxLength: 80 }}
                 onChange={(e) => setTitle(e.target.value)}
               />
-              <Stack direction="row" spacing={1.5}>
-                <TextField
-                  label="扩容大小（GB）"
-                  size="small"
-                  type="number"
-                  inputProps={{ min: 1, max: 102400 }}
-                  value={gb}
-                  onChange={(e) => setGb(e.target.value)}
-                />
-                <TextField
-                  label="售价（元）"
-                  size="small"
-                  inputProps={{ inputMode: "decimal" }}
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                />
-              </Stack>
+              <TextField
+                select
+                size="small"
+                label="开通用户组"
+                value={gid}
+                onChange={(e) => setGid(e.target.value)}
+                disabled={!groups?.length}
+              >
+                {groups?.length ? (
+                  groups.map((g) => (
+                    <MenuItem key={g.id} value={String(g.id)}>
+                      {g.name} · {capacity(g.capacity)}
+                    </MenuItem>
+                  ))
+                ) : (
+                  <MenuItem disabled value="">
+                    暂无可售用户组
+                  </MenuItem>
+                )}
+              </TextField>
+              {groups?.length === 0 && (
+                <Alert
+                  severity="info"
+                  action={
+                    <Button component={Link} to="/admin/group">
+                      管理用户组
+                    </Button>
+                  }
+                >
+                  请先新建普通会员组，配置其容量和权限。系统组和管理组不能出售。
+                </Alert>
+              )}
+              <Box>
+                <Stack direction="row" spacing={1.5}>
+                  <TextField
+                    size="small"
+                    label="月付积分"
+                    inputProps={{ inputMode: "numeric", maxLength: 8 }}
+                    value={monthly}
+                    error={!validPrice(monthly)}
+                    onChange={(e) => setMonthly(e.target.value)}
+                  />
+                  <TextField
+                    size="small"
+                    label="年付积分"
+                    inputProps={{ inputMode: "numeric", maxLength: 8 }}
+                    value={yearly}
+                    error={!validPrice(yearly)}
+                    onChange={(e) => setYearly(e.target.value)}
+                  />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  至少填一项正整数。留空的周期不出售。
+                </Typography>
+              </Box>
               <TextField
                 multiline
-                minRows={3}
-                label="线下付款说明"
-                helperText="向所有登录用户展示，确认收款后永久扩容。"
+                minRows={2}
+                label="权益说明（选填）"
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 inputProps={{ maxLength: 800 }}
+                helperText="容量与权限跟随所选用户组，付款后立即生效。"
               />
             </Stack>
           ) : (
             plan && (
               <Stack spacing={2}>
-                <Typography fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
-                  {plan.title} · {plan.gb} GB · {money(plan.cents)}
+                <Typography fontWeight={600}>
+                  {plan.title} · {plan.group_id ? plan.group_name : plan.gb + " GB · " + money(plan.cents)}
                 </Typography>
-                <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                  {personal ? plan.instructions : "下架后停止接受新订单，已有订单继续有效。"}
-                </Typography>
-                {personal && <Alert severity="info">下单后请线下付款，管理员确认收款后永久扩容。</Alert>}
+                {!personal ? (
+                  <Typography>停止接受新订单，已有订单和会员权益继续有效。</Typography>
+                ) : plan.group_id ? (
+                  <>
+                    {!!plan.instructions && (
+                      <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                        {plan.instructions}
+                      </Typography>
+                    )}
+                    <Stack direction="row" gap={1}>
+                      {!!plan.monthly && (
+                        <Button
+                          fullWidth
+                          variant={period === "month" ? "contained" : "outlined"}
+                          onClick={() => setPeriod("month")}
+                          disabled={busy}
+                        >
+                          月付 · {amount(plan.monthly)}
+                        </Button>
+                      )}
+                      {!!plan.yearly && (
+                        <Button
+                          fullWidth
+                          variant={period === "year" ? "contained" : "outlined"}
+                          onClick={() => setPeriod("year")}
+                          disabled={busy}
+                        >
+                          年付 · {amount(plan.yearly)}
+                        </Button>
+                      )}
+                    </Stack>
+                    <Typography variant="body2">
+                      {active?.expires_ms ? "从 " + time(active.expires_ms) + " 顺延" : "支付后立即开通"}
+                      {period === "month" ? "一个月" : "一年"}，到期恢复原用户组，不自动扣款。
+                    </Typography>
+                    {insufficient ? (
+                      <Alert severity="warning">积分不足，还差 {amount(price - (member?.balance ?? 0))}。</Alert>
+                    ) : (
+                      <Typography>支付后余额 {amount((member?.balance ?? 0) - price)}</Typography>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Typography>{plan.instructions}</Typography>
+                    <Alert severity="info">请线下付款，管理员确认后扩容。</Alert>
+                  </>
+                )}
               </Stack>
             )
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={reset} disabled={busy}>
+          <Button disabled={busy} onClick={reset}>
             取消
           </Button>
-          <Button
-            disabled={busy || (create && !valid)}
-            onClick={submit}
-            variant="contained"
-            color={create || personal ? "primary" : "error"}
-          >
-            {create ? "上架套餐" : personal ? "提交订单" : "确认下架"}
-          </Button>
+          {insufficient ? (
+            <Button variant="contained" component={Link} to="/wallet">
+              去充值
+            </Button>
+          ) : (
+            <Button
+              variant="contained"
+              disabled={busy || (create && !valid)}
+              onClick={submit}
+              color={!create && !personal ? "error" : "primary"}
+            >
+              {create ? "上架套餐" : !personal ? "确认下架" : plan?.group_id ? "支付 " + amount(price) : "提交订单"}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </Box>

@@ -112,6 +112,9 @@ const preProcessors: {
   },
 };
 
+export const isSiteConfig = (value: unknown): value is SiteConfig =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
 const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
   Object.entries(initial).forEach(([key, _value]) => {
     const cacheContent = localStorage.getItem(`siteConfigCache_${key}`);
@@ -120,13 +123,20 @@ const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
     }
 
     try {
-      const configCache = JSON.parse(cacheContent) as SiteConfig;
+      const configCache: unknown = JSON.parse(cacheContent);
+      if (!isSiteConfig(configCache)) {
+        localStorage.removeItem(`siteConfigCache_${key}`);
+        return;
+      }
+      const typed = preProcessors[key]?.(configCache);
       initial[key].loaded = ConfigLoadState.CacheHit;
       initial[key].config = configCache;
       if (preProcessors[key]) {
-        initial[key].typed = preProcessors[key](configCache);
+        initial[key].typed = typed;
       }
-    } catch (e) {}
+    } catch {
+      localStorage.removeItem(`siteConfigCache_${key}`);
+    }
 
     // // 检查是否有path参数
     // const url = new URL(window.location.href);

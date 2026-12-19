@@ -1,6 +1,6 @@
-# OpenPDrive 1.0.0
+# OpenPDrive 1.1.0
 
-OpenPDrive 是指针迭代基于 Cloudreve 社区版 4.20.0 二次开发的自托管网盘。它提供匿名文件收集、多人协作、Markdown 公告、积分与爱发电充值、AI 资料问答和智能整理。前后端源码都在这个仓库，克隆后即可构建。
+OpenPDrive 是指针迭代基于 Cloudreve 社区版 4.20.0 二次开发的自托管网盘。它提供匿名文件收集、多人协作、Markdown 公告、积分与爱发电充值、月付和年付用户组套餐、AI 资料问答和智能整理。前后端源码都在这个仓库，克隆后即可构建。
 
 [项目主页](https://www.ctspace.xyz) · [使用说明](OpenPDrive.md) · [项目公告](ANNOUNCEMENTS.md) · [反馈问题](https://github.com/PointerItera/OpenPDrive/issues)
 
@@ -16,7 +16,7 @@ go build -o openpdrive .
 ./openpdrive
 ```
 
-Windows 下最后两步使用 `go build -o openpdrive.exe .` 和 `.\openpdrive.exe`。首次启动请在本机查看终端输出的管理员信息。请自行配置站点地址、存储和外部服务，妥善保存运行目录下的数据库与密钥。
+Windows 下最后两步使用 `go build -o openpdrive.exe .` 和 `.\openpdrive.exe`。首次启动请限制访问范围并亲自注册，第一个注册账号自动成为管理员。请自行配置站点地址、存储和外部服务，妥善保存运行目录下的数据库与密钥。
 
 ## 更新公告
 

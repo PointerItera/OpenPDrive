@@ -36,14 +36,17 @@ export function Credits() {
               sub={
                 v.ai
                   ? "AI 每千 tokens " + v.rate + " 积分，每次最多 " + v.limit + " 积分"
-                  : "可用于解锁付费分享和 AI 服务"
+                  : "可用于购买用户组套餐、解锁付费分享和使用 AI 服务"
               }
             >
-              <Stack direction="row" alignItems="center" gap={2}>
+              <Stack direction="row" flexWrap="wrap" alignItems="center" gap={2}>
                 <Typography color="primary" variant="h3" fontWeight={600}>
                   {v.balance}
                 </Typography>
                 <Button onClick={state.reload}>刷新余额</Button>
+                <Button variant="outlined" component={Link} to="/settings?tab=orders">
+                  购买会员套餐
+                </Button>
               </Stack>
             </Card>
             <Card title="爱发电充值">

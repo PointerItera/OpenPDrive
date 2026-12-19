@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/crontab"
@@ -82,6 +83,27 @@ func (s *server) Start() error {
 	// TODO: make sure redis is connected in dep before user traffic.
 	if s.config.System().Mode == conf.MasterMode {
 		s.dbClient = s.dep.DBClient()
+		ctx, cancel := context.WithCancel(context.WithValue(context.Background(), logging.LoggerCtx{}, s.logger))
+		defer cancel()
+		store := operations.Store{DB: s.dbClient, Dialect: s.config.Database().Type}
+		expire := func() {
+			if e := store.ExpireDue(ctx, s.dep.SettingProvider().DefaultGroup(ctx), time.Now().UnixMilli()); e != nil && ctx.Err() == nil {
+				s.logger.Error("Membership expiration: %v", e)
+			}
+		}
+		expire()
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					expire()
+				}
+			}
+		}()
 		// TODO: make sure all dep is initialized before server start.
 		s.dep.LockSystem()
 		s.dep.UAParser()
