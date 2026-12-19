@@ -1,3 +1,4 @@
+import { SpeedAdmin, GiftAdmin } from "./Speed";
 import {
   Alert,
   Box,
@@ -366,6 +367,7 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
             确认调整
           </Run>
         </Card>
+        <GiftAdmin />
         <Ledger admin items={a.ledger} />
       </>
     );
@@ -392,9 +394,15 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
 export function Gateway() {
   const state = useLoad<Admin>("/admin/drive");
   return (
-    <Shell title="OpenPDrive 控制台" tabs={["AI 网关", "爱发电支付", "积分管理", "存储策略", "置顶分享"]}>
+    <Shell title="OpenPDrive 控制台" tabs={["AI 网关", "爱发电支付", "积分管理", "存储策略", "置顶分享", "在线支付"]}>
       {(tab) =>
-        state.value ? <Settings key={tab} a={state.value} tab={tab} refresh={state.reload} /> : <Wait state={state} />
+        tab === 5 ? (
+          <SpeedAdmin />
+        ) : state.value ? (
+          <Settings key={tab} a={state.value} tab={tab} refresh={state.reload} />
+        ) : (
+          <Wait state={state} />
+        )
       }
     </Shell>
   );

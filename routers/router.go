@@ -868,6 +868,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		}
 
 		v4.POST("drive/afdian", controllers.DriveWebhook)
+		v4.GET("drive/speed/notify", controllers.SpeedNotify)
+		v4.GET("drive/speed/return", controllers.SpeedReturn)
 		v4.GET("drive/link/:code/:action", middleware.RequiredScopes(types.ScopeFilesRead), controllers.DriveRoom)
 		v4.POST("drive/link/:code/:action", middleware.RequiredScopes(types.ScopeFilesWrite, types.ScopeUserInfoWrite), controllers.DriveRoom)
 		// 需要登录保护的
@@ -876,6 +878,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		{
 			drive := auth.Group("drive", middleware.RequiredScopes(types.ScopeUserInfoRead))
 			drive.GET("/wallet", controllers.DriveWallet)
+			drive.GET("/speed", middleware.FirstPartyRequired(), controllers.SpeedInfo)
+			drive.POST("/speed", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.SpeedCreate)
+			drive.POST("/speed/check", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.SpeedCheck)
+			drive.POST("/gift", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.UseGift)
 			drive.GET("/assistant", controllers.DriveAssistant)
 			drive.POST("/charge", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.DriveCharge)
 			drive.POST("/verify", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.DriveVerify)
@@ -905,6 +911,9 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			admin.Use(middleware.RequiredScopes(types.ScopeAdminRead))
 			{
 				admin.GET("drive", controllers.DriveAdmin)
+				admin.GET("drive/speed", middleware.FirstPartyRequired(), controllers.SpeedAdmin)
+				admin.PUT("drive/speed", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SpeedAdmin)
+				admin.POST("drive/gift", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.NewGift)
 				admin.PUT("drive", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.DriveAdmin)
 				admin.PUT("drive/featured", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.DriveFeature)
 				admin.POST("drive/adjust", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.DriveAdjust)

@@ -1,3 +1,4 @@
+import { CheckRounded, ScheduleRounded } from "@mui/icons-material";
 import { useState, useEffect } from "react";
 import {
   Alert,
@@ -39,7 +40,7 @@ type Plan = {
   monthly: number;
   yearly: number;
 };
-type Member = {
+export type Member = {
   balance: number;
   extra: number;
   total: number;
@@ -54,6 +55,7 @@ const capacity = (v: number) =>
 const time = (v: number) => new Date(v).toLocaleString("zh-CN", { hour12: false });
 const validPrice = (v: string) => !v || /^[1-9]\d{0,7}$/.test(v);
 export function PlanPanel({
+  member,
   personal,
   quota = false,
   create = false,
@@ -61,6 +63,7 @@ export function PlanPanel({
   refresh,
   revision,
 }: {
+  member?: Member;
   personal: boolean;
   quota?: boolean;
   create?: boolean;
@@ -70,8 +73,7 @@ export function PlanPanel({
 }) {
   const dispatch = useAppDispatch();
   const [plans, setPlans] = useState<Plan[]>(),
-    [groups, setGroups] = useState<Group[]>(),
-    [member, setMember] = useState<Member>();
+    [groups, setGroups] = useState<Group[]>();
   const [plan, setPlan] = useState<Plan>(),
     [period, setPeriod] = useState<"month" | "year">("month");
   const [pack, setPack] = useState(false);
@@ -95,14 +97,6 @@ export function PlanPanel({
       .catch(() => {
         if (alive) setFailed(true);
       });
-    if (personal)
-      dispatch(send<Member>("/membership"))
-        .then((v) => {
-          if (alive) setMember(v);
-        })
-        .catch(() => {
-          if (alive) setFailed(true);
-        });
     if (create)
       dispatch(send<Group[]>("/admin/plan-groups"))
         .then((v) => {
@@ -194,19 +188,12 @@ export function PlanPanel({
   };
   return (
     <Box sx={{ mb: 3 }}>
-      <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: 1.5, flexWrap: "wrap" }}>
-        <Typography variant="h6" sx={{ flexGrow: 1 }}>
-          {quota ? "存储配额" : personal ? "会员套餐" : "在售套餐"}
+      {!personal && (
+        <Typography variant="h6" mb={2}>
+          在售套餐
         </Typography>
-        {personal && member && (
-          <>
-            <Typography variant="body2">余额 {amount(member.balance)}</Typography>
-            <Button size="small" component={Link} to="/wallet">
-              充值积分
-            </Button>
-          </>
-        )}
-      </Stack>
+      )}
+      {!plans && !failed && <LinearProgress />}
       {quota && member && (
         <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 1.5 }}>
           <Stack direction="row" spacing={1} sx={{ justifyContent: "space-between", flexWrap: "wrap" }}>
@@ -260,7 +247,16 @@ export function PlanPanel({
           {quota ? "暂无在售扩容包。" : personal ? "暂无在售套餐。" : "新建套餐后，用户可用积分购买会员或额外空间。"}
         </Alert>
       )}
-      <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,280px),1fr))" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2,
+          gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,285px),1fr))",
+          ...(personal && {
+            gridTemplateColumns: { xs: "minmax(0,1fr)", sm: "repeat(2,minmax(0,1fr))", lg: "repeat(3,minmax(0,1fr))" },
+          }),
+        }}
+      >
         {plans?.map((p) => {
           const renewing = !!p.group_id && active?.group_id === p.group_id;
           const blocked =
@@ -268,66 +264,104 @@ export function PlanPanel({
             ((!!p.points && !member) ||
               (!!p.group_id &&
                 (!member?.can_buy || (!renewing && (!!active?.group_id || member.current_group === p.group_id)))));
+          const fee = p.monthly || p.yearly || p.points;
+          const badge = renewing ? "当前会员" : p.group_id ? p.group_name : p.points ? "长期有效" : "线下付款";
+          const details =
+            p.instructions
+              ?.split(/\r?\n/)
+              .map((s) => s.trim())
+              .filter(Boolean) ?? [];
+          const benefits = p.group_id
+            ? [capacity(p.capacity) + (p.capacity ? " 存储空间" : ""), ...details]
+            : ["增加 " + p.gb + " GB 存储空间", ...(p.points ? ["可叠加购买，保留当前用户组"] : []), ...details];
+          const saving = p.monthly * 12 - p.yearly;
           return (
             <Paper
               key={p.id}
               variant="outlined"
-              sx={{ p: 2.3, borderRadius: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}
+              sx={{
+                position: "relative",
+                display: "flex",
+                flexDirection: "column",
+                borderRadius: "12px",
+                p: 1,
+                bgcolor: "transparent",
+                minWidth: 0,
+                transition: "border-color .18s",
+                "&:hover": { borderColor: "primary.main" },
+                ...(renewing && { borderColor: "primary.main" }),
+              }}
             >
-              <Stack direction="row" alignItems="center" gap={1}>
-                <Typography fontWeight={600} sx={{ overflowWrap: "anywhere", flex: 1 }}>
+              <Chip
+                size="small"
+                color="primary"
+                label={badge || "用户组已失效"}
+                sx={{ position: "absolute", top: -10, right: 12, maxWidth: "70%", height: 21, fontSize: 12 }}
+              />
+              <Stack sx={{ mx: 1, mt: 1.5, mb: 2.5, flex: 1, overflowWrap: "anywhere" }}>
+                <Typography variant="h6" fontWeight={600} lineHeight={1.4}>
                   {p.title}
                 </Typography>
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={p.group_id ? p.group_name || "用户组已失效" : p.points ? "长期有效" : "旧版扩容包"}
-                />
+                <Stack direction="row" alignItems="baseline" flexWrap="wrap" gap={0.75} mt={1}>
+                  <Typography
+                    color="primary"
+                    fontWeight={700}
+                    sx={{ fontSize: 32, lineHeight: 1.25, fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {fee ? fee.toLocaleString("zh-CN") : money(p.cents)}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {p.group_id ? (p.monthly ? "积分 / 月" : "积分 / 年") : p.points ? "积分" : "一次性"}
+                  </Typography>
+                </Stack>
+                {!!p.monthly && !!p.yearly && (
+                  <Typography color="text.secondary" variant="body2" mt={0.5}>
+                    年付 {amount(p.yearly)}
+                    {saving > 0 && (
+                      <Box component="span" color="success.main">
+                        {" "}
+                        · 省 {amount(saving)}
+                      </Box>
+                    )}
+                  </Typography>
+                )}
+                <Stack spacing={1} sx={{ borderTop: 1, borderColor: "divider", mt: 2.2, pt: 2 }}>
+                  {benefits.map((s, i) => (
+                    <Stack key={i} direction="row" alignItems="flex-start" gap={0.9}>
+                      {!/^(✅|❌|⚠|✔|✖)/u.test(s) && (
+                        <CheckRounded sx={{ fontSize: 18, mt: "2px", color: "success.main" }} />
+                      )}
+                      <Typography variant="body2" lineHeight={1.6}>
+                        {s}
+                      </Typography>
+                    </Stack>
+                  ))}
+                  {!!p.group_id && (
+                    <Stack direction="row" gap={0.9} color="text.secondary">
+                      <ScheduleRounded sx={{ fontSize: 17, mt: "2px" }} />
+                      <Typography variant="body2">到期恢复原用户组，不自动续费</Typography>
+                    </Stack>
+                  )}
+                </Stack>
               </Stack>
-              <Typography
-                color="text.secondary"
-                variant="body2"
-                sx={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+              <Button
+                fullWidth
+                disableElevation
+                sx={{ borderRadius: "9px", minHeight: 38 }}
+                variant={personal ? "contained" : "text"}
+                disabled={blocked}
+                onClick={() => choose(p)}
               >
-                {p.group_id
-                  ? [capacity(p.capacity), p.instructions].filter(Boolean).join(" · ")
-                  : ["+" + p.gb + " GB", p.instructions].filter(Boolean).join(" · ")}
-              </Typography>
-              <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5, mt: "auto" }}>
-                {!!p.monthly && (
-                  <Typography color="primary" fontWeight={600}>
-                    {amount(p.monthly)} / 月
-                  </Typography>
-                )}
-                {!!p.yearly && (
-                  <Typography color="primary" fontWeight={600}>
-                    {amount(p.yearly)} / 年
-                  </Typography>
-                )}
-                {!!p.points && (
-                  <Typography color="primary" fontWeight={600}>
-                    {amount(p.points)}
-                  </Typography>
-                )}
-                {!p.group_id && !p.points && <Typography>{money(p.cents)}</Typography>}
-                <Button
-                  sx={{ ml: "auto" }}
-                  variant={personal ? "contained" : "text"}
-                  size="small"
-                  disabled={blocked}
-                  onClick={() => choose(p)}
-                >
-                  {!personal
-                    ? "下架"
-                    : !p.group_id
-                      ? "立即扩容"
-                      : renewing
-                        ? "续费"
-                        : blocked
-                          ? "当前组不可购买"
-                          : "用积分购买"}
-                </Button>
-              </Stack>
+                {!personal
+                  ? "下架"
+                  : blocked
+                    ? "当前组不可购买"
+                    : renewing
+                      ? "立即续费"
+                      : p.group_id
+                        ? "立即购买"
+                        : "立即扩容"}
+              </Button>
             </Paper>
           );
         })}
@@ -441,7 +475,9 @@ export function PlanPanel({
                 onChange={(e) => setInstructions(e.target.value)}
                 inputProps={{ maxLength: 800 }}
                 helperText={
-                  pack ? "一次付费，容量长期叠加，不改变用户组。" : "容量与权限跟随所选用户组，付款后立即生效。"
+                  pack
+                    ? "一次付费，容量长期叠加，不改变用户组。"
+                    : "容量与权限跟随所选用户组，付款后立即生效。每行填写一项权益。"
                 }
               />
             </Stack>
@@ -459,7 +495,7 @@ export function PlanPanel({
                 ) : plan.group_id || plan.points ? (
                   <>
                     {!!plan.instructions && (
-                      <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                      <Typography variant="body2" sx={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}>
                         {plan.instructions}
                       </Typography>
                     )}
@@ -518,7 +554,7 @@ export function PlanPanel({
             取消
           </Button>
           {insufficient ? (
-            <Button variant="contained" component={Link} to="/wallet">
+            <Button variant="contained" component={Link} to={"/wallet?need=" + (price - (member?.balance ?? 0))}>
               去充值
             </Button>
           ) : (

@@ -1,3 +1,14 @@
+import { Link, useSearchParams } from "react-router-dom";
+import { GiftForm } from "../Drive/Speed";
+import { useLoad } from "../Drive/Shared";
+import { Tabs, Tab } from "@mui/material";
+import {
+  WorkspacePremiumOutlined,
+  StorageOutlined,
+  ConfirmationNumberOutlined,
+  ReceiptLongOutlined,
+  AccountBalanceWalletOutlined,
+} from "@mui/icons-material";
 import { useEffect, useState, ReactNode } from "react";
 import {
   Alert,
@@ -37,7 +48,7 @@ import { updateUserCapacity } from "../../redux/thunks/filemanager";
 import PageTitle from "../../router/PageTitle";
 import PageContainer from "../Pages/PageContainer";
 import PageHeader from "../Pages/PageHeader";
-import { PlanPanel } from "./Plans";
+import { PlanPanel, type Member } from "./Plans";
 
 type Kind = "orders" | "reports" | "events";
 type Row = {
@@ -606,18 +617,90 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
     </PageContainer>
   );
 }
+const sections = [
+  { title: "会员", icon: <WorkspacePremiumOutlined />, path: "/membership" },
+  { title: "存储扩容", icon: <StorageOutlined />, path: "/quota" },
+  { title: "兑换", icon: <ConfirmationNumberOutlined />, path: "/membership?tab=gift" },
+  { title: "订单记录", icon: <ReceiptLongOutlined />, path: "/membership?tab=orders" },
+];
 export const Membership = ({ quota = false }: { quota?: boolean }) => {
   const dispatch = useAppDispatch();
+  const [params] = useSearchParams();
+  const tab = quota ? 1 : params.get("tab") === "gift" ? 2 : params.get("tab") === "orders" ? 3 : 0;
+  const member = useLoad<Member>("/membership");
   const [revision, setRevision] = useState(0);
+  const refresh = () => {
+    member.reload();
+    setRevision((n) => n + 1);
+  };
   useEffect(() => {
     dispatch(updateUserCapacity(0));
   }, [dispatch, revision]);
 
   return (
     <PageContainer>
-      <PageTitle title={quota ? "存储配额" : "会员套餐"} />
-      <Container maxWidth="md" sx={{ pb: 5 }}>
-        <PlanPanel personal quota={quota} revision={revision} refresh={() => setRevision((n) => n + 1)} />
+      <PageTitle title={"商店 · " + sections[tab].title} />
+      <Container maxWidth="lg" sx={{ pb: 5 }}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          gap={1}
+          flexWrap="wrap"
+          mb={{ xs: 2, sm: 3 }}
+        >
+          <Typography variant="h4" component="h1" fontWeight={700}>
+            商店
+          </Typography>
+          <Stack direction="row" alignItems="center" gap={1}>
+            {member.value && (
+              <>
+                <AccountBalanceWalletOutlined sx={{ fontSize: 18, color: "text.secondary" }} />
+                <Typography variant="body2">{member.value.balance.toLocaleString()} 积分</Typography>
+              </>
+            )}
+            <Button size="small" component={Link} to="/wallet">
+              充值积分
+            </Button>
+          </Stack>
+        </Stack>
+        <Tabs
+          value={tab}
+          variant="scrollable"
+          scrollButtons={false}
+          aria-label="商店分类"
+          sx={{
+            borderBottom: 1,
+            borderColor: "divider",
+            mb: 2.75,
+            minHeight: 40,
+            "& .MuiTabs-flexContainer, & .MuiTabs-list": { gap: { xs: 0.6, sm: 2.5 } },
+            "& .MuiTab-root": {
+              minWidth: 0,
+              minHeight: 40,
+              px: { xs: 0.5, sm: 0.8 },
+              py: 1,
+              fontSize: { xs: 13, sm: 14 },
+            },
+            "& .MuiSvgIcon-root": { fontSize: 18, mr: "4px !important", display: { xs: "none", sm: "inline-block" } },
+          }}
+        >
+          {sections.map((s) => (
+            <Tab key={s.path} component={Link} to={s.path} label={s.title} icon={s.icon} iconPosition="start" />
+          ))}
+        </Tabs>
+        {member.failed && (
+          <Alert severity="error" action={<Button onClick={refresh}>重试</Button>}>
+            无法获取账户信息
+          </Alert>
+        )}
+        {tab === 3 ? (
+          <Records kind="orders" personal />
+        ) : tab === 2 ? (
+          <GiftForm refresh={refresh} />
+        ) : (
+          <PlanPanel member={member.value} personal quota={quota} revision={revision} refresh={refresh} />
+        )}
       </Container>
     </PageContainer>
   );

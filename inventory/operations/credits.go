@@ -15,6 +15,7 @@ func (s Store) migrateDrive(ctx context.Context, id string) error {
 		"CREATE TABLE IF NOT EXISTS opd_wallet (uid BIGINT PRIMARY KEY, balance BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_ledger (id " + id + ", uid BIGINT NOT NULL, ref VARCHAR(140) UNIQUE NOT NULL, delta BIGINT NOT NULL, details VARCHAR(240) NOT NULL, created_ms BIGINT NOT NULL, held INTEGER NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_charge (code VARCHAR(48) PRIMARY KEY, uid BIGINT NOT NULL, plan VARCHAR(96) NOT NULL, cents BIGINT NOT NULL, points BIGINT NOT NULL, trade VARCHAR(80) UNIQUE, created_ms BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_gift (digest VARCHAR(64) PRIMARY KEY, issuer BIGINT NOT NULL, points BIGINT NOT NULL, redeemed_by BIGINT NOT NULL DEFAULT 0, created_ms BIGINT NOT NULL, used_ms BIGINT NOT NULL DEFAULT 0)",
 		"CREATE TABLE IF NOT EXISTS opd_prefs (slot VARCHAR(90) PRIMARY KEY, payload TEXT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_rooms (code VARCHAR(48) PRIMARY KEY, owner_id BIGINT NOT NULL, member_id BIGINT NOT NULL, root_id BIGINT NOT NULL, title VARCHAR(100) NOT NULL, folder TEXT NOT NULL, access_mode VARCHAR(16) NOT NULL, price BIGINT NOT NULL, remaining INTEGER NOT NULL, expires BIGINT NOT NULL, active INTEGER NOT NULL, created_ms BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_passes (code VARCHAR(48) NOT NULL, uid BIGINT NOT NULL, PRIMARY KEY(code,uid))",
@@ -219,6 +220,13 @@ func (s Store) StartCharge(ctx context.Context, c Charge) error {
 	return s.exec(ctx, "INSERT INTO opd_charge(code,uid,plan,cents,points,created_ms) VALUES(?,?,?,?,?,?)", c.Code, c.UID, c.Plan, c.Cents, c.Points, time.Now().UnixMilli())
 }
 func (s Store) FinishCharge(ctx context.Context, uid int, code, plan, trade string, cents int64) error {
+	if strings.HasPrefix(plan, "speed:") || strings.HasPrefix(trade, "speed/") {
+		return ErrConflict
+	}
+	return s.finishCharge(ctx, uid, code, plan, trade, cents, "afdian/", "爱发电")
+}
+
+func (s Store) finishCharge(ctx context.Context, uid int, code, plan, trade string, cents int64, prefix, provider string) error {
 	return s.Txn(ctx, func(t Store) error {
 		var c Charge
 		if e := t.One(ctx, "SELECT uid,points,COALESCE(trade,'') FROM opd_charge WHERE code=? AND plan=? AND cents=?", []any{code, plan, cents}, &c.UID, &c.Points, &c.Trade); e != nil {
@@ -233,9 +241,9 @@ func (s Store) FinishCharge(ctx context.Context, uid int, code, plan, trade stri
 		if e := t.exec(ctx, "UPDATE opd_charge SET trade=? WHERE code=? AND trade IS NULL", trade, code); e != nil {
 			return e
 		}
-		if e := t.post(ctx, c.UID, "afdian/"+trade, fmt.Sprintf("爱发电充值 · ¥%d.%02d", cents/100, cents%100), c.Points, 0); e != nil {
+		if e := t.post(ctx, c.UID, prefix+trade, fmt.Sprintf("%s充值 · ¥%d.%02d", provider, cents/100, cents%100), c.Points, 0); e != nil {
 			return e
 		}
-		return t.receipt(ctx, c.UID, "afdian/"+trade, fmt.Sprintf("充值 %d 积分", c.Points), fmt.Sprintf("¥%d.%02d", cents/100, cents%100))
+		return t.receipt(ctx, c.UID, prefix+trade, fmt.Sprintf("充值 %d 积分", c.Points), fmt.Sprintf("¥%d.%02d", cents/100, cents%100))
 	})
 }

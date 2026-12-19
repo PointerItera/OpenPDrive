@@ -1,3 +1,4 @@
+import { SpeedWallet } from "./Speed";
 import { useState } from "react";
 import {
   Alert,
@@ -49,8 +50,9 @@ export function Credits() {
                 </Button>
               </Stack>
             </Card>
-            <Card title="爱发电充值">
-              {v.pay ? (
+            <SpeedWallet refresh={state.reload} other={v.pay} />
+            {v.pay && (
+              <Card title="爱发电充值">
                 <>
                   <Typography>
                     ¥{(v.cents / 100).toFixed(2)} · {v.points} 积分
@@ -99,10 +101,8 @@ export function Credits() {
                     核验订单
                   </Run>
                 </>
-              ) : (
-                <Typography color="text.secondary">暂未开放充值</Typography>
-              )}
-            </Card>
+              </Card>
+            )}
           </>
         )
       }
