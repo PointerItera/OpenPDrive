@@ -34,6 +34,7 @@ import { enqueueSnackbar } from "notistack";
 import { send, defaultOpts } from "../../api/request";
 import { useAppDispatch } from "../../redux/hooks";
 import { updateUserCapacity } from "../../redux/thunks/filemanager";
+import PageTitle from "../../router/PageTitle";
 import PageContainer from "../Pages/PageContainer";
 import PageHeader from "../Pages/PageHeader";
 import { PlanPanel } from "./Plans";
@@ -399,6 +400,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
         />
       )}
       <Stack spacing={2}>
+        {personal && kind === "orders" && <Typography variant="h6">我的订单</Typography>}
         <Stack direction="row" sx={{ alignItems: "center", gap: 1.25, flexWrap: "wrap" }}>
           <TextField
             size="small"
@@ -604,6 +606,15 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
     </PageContainer>
   );
 }
+export const Membership = () => (
+  <PageContainer>
+    <PageTitle title="会员套餐" />
+    <Container maxWidth="md" sx={{ pb: 5 }}>
+      <Records kind="orders" personal />
+    </Container>
+  </PageContainer>
+);
+
 export const Orders = () => <Records kind="orders" />;
 export const Events = () => <Records kind="events" />;
 export const Reports = () => <Records kind="reports" />;

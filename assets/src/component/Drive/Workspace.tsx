@@ -44,7 +44,7 @@ export function Credits() {
                   {v.balance}
                 </Typography>
                 <Button onClick={state.reload}>刷新余额</Button>
-                <Button variant="outlined" component={Link} to="/settings?tab=orders">
+                <Button variant="outlined" component={Link} to="/membership">
                   购买会员套餐
                 </Button>
               </Stack>

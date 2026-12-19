@@ -1,5 +1,12 @@
 import { Icon as Iconify } from "@iconify/react";
-import { Campaign, CampaignOutlined, FolderShared, FolderSharedOutlined } from "@mui/icons-material";
+import {
+  Campaign,
+  CampaignOutlined,
+  FolderShared,
+  FolderSharedOutlined,
+  WorkspacePremium,
+  WorkspacePremiumOutlined,
+} from "@mui/icons-material";
 import { Box, Collapse, SvgIconProps, useTheme } from "@mui/material";
 import SvgIcon from "@mui/material/SvgIcon/SvgIcon";
 import { memo, useEffect, useId, useMemo, useState } from "react";
@@ -271,6 +278,9 @@ export const CloudNavigation = () => (
     <SideNavItemComponent item={{ label: "AI 资料问答", icon: [SparkleFilled, Sparkle], path: "/ai" }} />
     <SideNavItemComponent item={{ label: "收集与协作", icon: [FolderShared, FolderSharedOutlined], path: "/drive" }} />
     <SideNavItemComponent item={{ label: "我的积分", icon: [PaymentFilled, Payment], path: "/wallet" }} />
+    <SideNavItemComponent
+      item={{ label: "会员套餐", icon: [WorkspacePremium, WorkspacePremiumOutlined], path: "/membership" }}
+    />
   </Box>
 );
 

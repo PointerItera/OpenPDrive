@@ -15,6 +15,9 @@ import {
   Typography,
 } from "@mui/material";
 import { Link } from "react-router-dom";
+import SessionManager from "../../session";
+import { GroupBS } from "../../session/utils";
+import { GroupPermission } from "../../api/user";
 import { enqueueSnackbar } from "notistack";
 import { send } from "../../api/request";
 import { useAppDispatch } from "../../redux/hooks";
@@ -104,6 +107,7 @@ export function PlanPanel({
   }, [dispatch, personal, create, revision]);
   const valid = !!(title.trim() && gid && (monthly || yearly) && validPrice(monthly) && validPrice(yearly));
   const active = member?.membership;
+  const adminView = personal && GroupBS(SessionManager.currentLoginOrNull()?.user).enabled(GroupPermission.is_admin);
   const price = plan ? (period === "month" ? plan.monthly : plan.yearly) : 0;
   const insufficient = !!(personal && plan?.group_id && member && price > member.balance);
   const reset = () => {
@@ -190,7 +194,22 @@ export function PlanPanel({
           无法获取套餐信息
         </Alert>
       )}
-      {plans?.length === 0 && (
+      {adminView && plans && (
+        <Alert
+          severity="info"
+          sx={{ mb: 1.5 }}
+          action={
+            <Button component={Link} to="/admin/payment">
+              {plans.length ? "管理套餐" : "去上架"}
+            </Button>
+          }
+        >
+          {plans.length
+            ? "管理员可预览套餐，购买请使用普通账号。"
+            : "暂无在售套餐。选择用户组并设置月付或年付积分后，用户即可购买。"}
+        </Alert>
+      )}
+      {!adminView && plans?.length === 0 && (
         <Alert severity="info">
           {personal
             ? "暂无在售套餐，可在下方查看历史订单。"
