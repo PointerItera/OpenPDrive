@@ -7,6 +7,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
@@ -76,6 +77,11 @@ func (s *ShareInfoService) Get(c *gin.Context) (*explorer.Share, error) {
 		return nil, serializer.NewError(serializer.CodeNotFound, "Share link expired", err)
 	}
 
+	store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+	p, e := store.LinkPolicy(c)
+	if e != nil || p.Review && !store.Approved(c, share.Edges.File.ID, share.Edges.User.ID) {
+		return nil, serializer.NewError(serializer.CodeNotFound, "分享暂未通过审核", nil)
+	}
 	if s.CountViews {
 		_ = shareClient.Viewed(c, share)
 	}
@@ -148,7 +154,18 @@ func (s *ListShareService) List(c *gin.Context) (*ListShareResponse, error) {
 	}
 
 	base := dep.SettingProvider().SiteURL(ctx)
-	return BuildListShareResponse(ctx, res, hasher, base, user, true), nil
+	result := BuildListShareResponse(ctx, res, hasher, base, user, true)
+	store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+	if p, e := store.LinkPolicy(ctx); e == nil && p.Review {
+		for i, item := range res.Shares {
+			v, e := store.Snapshot(ctx, item.Edges.File.ID, false)
+			if e == nil {
+				result.Shares[i].ReviewState = v.State
+				result.Shares[i].ReviewReason = v.Reason
+			}
+		}
+	}
+	return result, nil
 }
 
 func (s *ListShareService) ListInUserProfile(c *gin.Context, uid int) (*ListShareResponse, error) {
@@ -188,5 +205,19 @@ func (s *ListShareService) ListInUserProfile(c *gin.Context, uid int) (*ListShar
 	}
 
 	base := dep.SettingProvider().SiteURL(ctx)
+	store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+	p, e := store.LinkPolicy(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if p.Review {
+		visible := res.Shares[:0]
+		for _, item := range res.Shares {
+			if item.Edges.File != nil && store.Approved(ctx, item.Edges.File.ID, uid) {
+				visible = append(visible, item)
+			}
+		}
+		res.Shares = visible
+	}
 	return BuildListShareResponse(ctx, res, hasher, base, user, false), nil
 }

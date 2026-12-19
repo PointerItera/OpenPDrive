@@ -67,7 +67,9 @@ export function RoomPage() {
     if (member) headers.set("Authorization", "Bearer " + (await SessionManager.getAccessToken()));
     const response = await fetch("/api/v4" + path("download", name), { headers });
     if (!response.ok || !response.headers.has("Content-Disposition")) {
-      enqueueSnackbar("文件暂时无法下载，请刷新页面", { variant: "error" });
+      enqueueSnackbar(response.status === 402 ? "发布者直链流量不足，请联系发布者" : "文件暂时无法下载，请刷新页面", {
+        variant: "error",
+      });
       return;
     }
     const a = document.createElement("a");
@@ -83,7 +85,7 @@ export function RoomPage() {
           {!v ? (
             state.failed ? (
               <Alert severity="warning">
-                链接无效、已过期或仅对受邀账号开放。
+                链接尚未通过审核、已失效或仅对受邀账号开放。
                 {!member && (
                   <Button component={Link} to={"/session?redirect=" + encodeURIComponent(location.pathname)}>
                     登录后查看

@@ -72,6 +72,8 @@ export interface Entity {
 }
 
 export interface Share {
+  review_state?: string;
+  review_reason?: string;
   id: string;
   name?: string;
   expires?: string;

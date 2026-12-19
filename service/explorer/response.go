@@ -318,6 +318,8 @@ type Entity struct {
 }
 
 type Share struct {
+	ReviewState       string          `json:"review_state,omitempty"`
+	ReviewReason      string          `json:"review_reason,omitempty"`
 	ID                string          `json:"id"`
 	Name              string          `json:"name,omitempty"`
 	RemainDownloads   *int            `json:"remain_downloads,omitempty"`

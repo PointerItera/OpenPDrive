@@ -19,6 +19,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,6 +55,35 @@ func DriveRooms(c *gin.Context) {
 		return
 	}
 	items, e := s.Rooms(c, uid)
+	if e != nil {
+		driveResult(c, nil, e)
+		return
+	}
+	p, e := s.LinkPolicy(c)
+	if e != nil {
+		driveResult(c, nil, e)
+		return
+	}
+	if p.Review {
+		visible := items[:0]
+		for _, v := range items {
+			if v.Mode == "read" && v.Member == 0 {
+				info, err := s.Snapshot(c, v.Root, false)
+				if err != nil || info.Owner != v.Owner {
+					continue
+				}
+				if uid != v.Owner && info.State != "approved" {
+					continue
+				}
+				if uid == v.Owner {
+					v.ReviewState = info.State
+					v.ReviewReason = info.Reason
+				}
+			}
+			visible = append(visible, v)
+		}
+		items = visible
+	}
 	driveResult(c, gin.H{"items": items, "uid": uid}, e)
 }
 func DriveNewRoom(c *gin.Context) {
@@ -181,6 +211,16 @@ func DriveRoom(c *gin.Context) {
 	if e != nil || root.ID() != v.Root {
 		driveFail(c, "原文件或目录已移动")
 		return
+	}
+	public := v.Member == 0 && v.Mode == "read"
+	var policy operations.LinkPolicy
+	if public {
+		c.Header("Cache-Control", "private, no-store")
+		policy, e = s.LinkPolicy(c)
+		if e != nil || policy.Review && !s.Approved(c, v.Root, v.Owner) {
+			driveFail(c, "分享暂未通过审核")
+			return
+		}
 	}
 	op := c.Param("action")
 	if (c.Request.Method == "GET") != (op == "info" || op == "download") {
@@ -312,6 +352,10 @@ func DriveRoom(c *gin.Context) {
 			return
 		}
 		defer src.Close()
+		if public && v.Price == 0 && policy.Meter {
+			explorer.ServePublished(c, s, v.Owner, src, name, true, true)
+			return
+		}
 		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.DataFromReader(200, f.Size(), "application/octet-stream", src, nil)

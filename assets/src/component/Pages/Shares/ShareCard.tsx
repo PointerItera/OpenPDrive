@@ -216,6 +216,21 @@ const ShareCard = ({ share, onShareDeleted, onLoad, loading }: ShareCardProps) =
                     </Typography>
                   </Tooltip>
                 </NoWrapBox>
+                {!share?.expired && share?.review_state && (
+                  <Tooltip title={share.review_reason || ""}>
+                    <Chip
+                      size="small"
+                      sx={{ ml: 1, height: 18 }}
+                      label={
+                        share.review_state === "approved"
+                          ? "已通过"
+                          : share.review_state === "pending"
+                            ? "待审核"
+                            : "未通过"
+                      }
+                    />
+                  </Tooltip>
+                )}
                 {share?.expired && (
                   <Chip size="small" label={t("application:share.expired")} sx={{ ml: 1, height: 18 }} />
                 )}

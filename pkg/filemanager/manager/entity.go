@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver"
@@ -23,6 +24,7 @@ type (
 	EntityManagement interface {
 		// GetEntityUrls gets download urls of given entities, return URLs and the earliest expiry time
 		GetEntityUrls(ctx context.Context, args []GetEntityUrlArgs, opts ...fs.Option) ([]EntityUrl, *time.Time, error)
+		DirectSource(ctx context.Context, dl *ent.DirectLink) (entitysource.EntitySource, error)
 		// GetUrlForRedirectedDirectLink gets redirected direct download link of given direct link
 		GetUrlForRedirectedDirectLink(ctx context.Context, dl *ent.DirectLink, opts ...fs.Option) (string, *time.Time, error)
 		// GetDirectLink gets permanent direct download link of given files
@@ -60,7 +62,12 @@ type (
 func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectLink, error) {
 	ae := serializer.NewAggregateError()
 	res := make([]DirectLink, 0, len(urls))
-	useRedirect := m.user.Edges.Group.Settings.RedirectedSource
+	store := operations.Store{DB: m.dep.DBClient(), Dialect: m.dep.ConfigProvider().Database().Type}
+	p, e := store.LinkPolicy(ctx)
+	if e != nil {
+		return nil, e
+	}
+	useRedirect := m.user.Edges.Group.Settings.RedirectedSource || p.Meter || p.Review
 	fileClient := m.dep.FileClient()
 	siteUrl := m.settings.SiteURL(ctx)
 
@@ -140,6 +147,21 @@ func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectL
 	return res, ae.Aggregate()
 }
 
+func (m *manager) DirectSource(ctx context.Context, dl *ent.DirectLink) (entitysource.EntitySource, error) {
+	f, e := m.fs.GetFileFromDirectLink(ctx, dl)
+	if e != nil {
+		return nil, e
+	}
+	entity := f.PrimaryEntity()
+	if entity == nil {
+		return nil, fs.ErrEntityNotExist
+	}
+	src, e := m.GetEntitySource(ctx, entity.ID())
+	if e == nil {
+		src.Apply(entitysource.WithSpeedLimit(int64(dl.Speed)))
+	}
+	return src, e
+}
 func (m *manager) GetUrlForRedirectedDirectLink(ctx context.Context, dl *ent.DirectLink, opts ...fs.Option) (string, *time.Time, error) {
 	o := newOption()
 	for _, opt := range opts {

@@ -1,10 +1,12 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { TrafficShop } from "../Drive/Sharing";
 import { GiftForm } from "../Drive/Speed";
 import { useLoad } from "../Drive/Shared";
 import { Tabs, Tab } from "@mui/material";
 import {
   WorkspacePremiumOutlined,
   StorageOutlined,
+  DataUsageOutlined,
   ConfirmationNumberOutlined,
   ReceiptLongOutlined,
   AccountBalanceWalletOutlined,
@@ -620,13 +622,22 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
 const sections = [
   { title: "会员", icon: <WorkspacePremiumOutlined />, path: "/membership" },
   { title: "存储扩容", icon: <StorageOutlined />, path: "/quota" },
+  { title: "直链流量", icon: <DataUsageOutlined />, path: "/membership?tab=traffic" },
   { title: "兑换", icon: <ConfirmationNumberOutlined />, path: "/membership?tab=gift" },
   { title: "订单记录", icon: <ReceiptLongOutlined />, path: "/membership?tab=orders" },
 ];
 export const Membership = ({ quota = false }: { quota?: boolean }) => {
   const dispatch = useAppDispatch();
   const [params] = useSearchParams();
-  const tab = quota ? 1 : params.get("tab") === "gift" ? 2 : params.get("tab") === "orders" ? 3 : 0;
+  const tab = quota
+    ? 1
+    : params.get("tab") === "traffic"
+      ? 2
+      : params.get("tab") === "gift"
+        ? 3
+        : params.get("tab") === "orders"
+          ? 4
+          : 0;
   const member = useLoad<Member>("/membership");
   const [revision, setRevision] = useState(0);
   const refresh = () => {
@@ -694,9 +705,11 @@ export const Membership = ({ quota = false }: { quota?: boolean }) => {
             无法获取账户信息
           </Alert>
         )}
-        {tab === 3 ? (
+        {tab === 2 ? (
+          <TrafficShop balance={member.value?.balance} refresh={refresh} />
+        ) : tab === 4 ? (
           <Records kind="orders" personal />
-        ) : tab === 2 ? (
+        ) : tab === 3 ? (
           <GiftForm refresh={refresh} />
         ) : (
           <PlanPanel member={member.value} personal quota={quota} revision={revision} refresh={refresh} />

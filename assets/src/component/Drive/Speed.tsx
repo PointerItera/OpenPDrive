@@ -13,7 +13,7 @@ type Config = {
   Minimum: number;
 };
 type Settings = { config: Config; saved: boolean };
-type TopUp = { Code: string; Cents: number; Points: number; Time: number; Paid: boolean };
+type TopUp = { GB: number; Code: string; Cents: number; Points: number; Time: number; Paid: boolean };
 type Info = { enabled: boolean; rate: number; minimum: number; channel: string; orders: TopUp[] };
 const path = "/admin/drive/speed";
 const channels: Record<string, string> = { auto: "平台收银台", alipay: "支付宝", wxpay: "微信支付" };
@@ -172,8 +172,8 @@ export function GiftForm({ refresh }: { refresh: () => void }) {
   );
 }
 
-type Checkout = { action: string; fields: Record<string, string> };
-function submitForm({ action, fields }: Checkout) {
+export type Checkout = { action: string; fields: Record<string, string> };
+export function submitForm({ action, fields }: Checkout) {
   if (action !== "https://dash.speedonline.cc/submit.php") throw new Error("支付地址无效");
   const form = document.createElement("form");
   form.method = "post";
@@ -247,8 +247,9 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
   if (!info) return <Wait state={state} />;
   const latest = info.orders.find((o) => o.Code === returned);
   const verify = async (code: string) => {
-    const points = await api<number>("/drive/speed/check", { Code: code });
-    success("已确认到账 " + points + " 积分");
+    const points = await api<number | { GB: number }>("/drive/speed/check", { Code: code });
+    success(typeof points === "number" ? "已确认到账 " + points + " 积分" : points.GB + " GiB 直链流量已到账");
+    state.reload();
     refresh();
   };
   return (
@@ -258,7 +259,7 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
           severity={latest?.Paid ? "success" : "info"}
           action={
             latest?.Paid ? (
-              <Button component={Link} to="/membership">
+              <Button component={Link} to={latest.GB ? "/membership?tab=traffic" : "/membership"}>
                 返回商店
               </Button>
             ) : (
@@ -266,7 +267,11 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
             )
           }
         >
-          {latest?.Paid ? latest.Points + " 积分已到账" : "等待支付确认，已付款请勿重复支付。"}
+          {latest?.Paid
+            ? latest.GB
+              ? latest.GB + " GiB 直链流量已到账"
+              : latest.Points + " 积分已到账"
+            : "等待支付确认，已付款请勿重复支付。"}
         </Alert>
       )}
       {info.enabled ? (
@@ -275,12 +280,12 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
         !other && <Alert severity="info">在线充值暂未开放，可到商店使用兑换码。</Alert>
       )}
       {!!info.orders.length && (
-        <Card title="在线充值记录" sub="最近 20 笔订单">
+        <Card title="在线支付记录" sub="最近 20 笔订单">
           {info.orders.map((o) => (
             <Stack key={o.Code} direction="row" alignItems="center" gap={1}>
               <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                 <Typography>
-                  ¥{yuan(o.Cents)} · {o.Points.toLocaleString()} 积分
+                  ¥{yuan(o.Cents)} · {o.GB ? o.GB + " GiB 直链流量" : o.Points.toLocaleString() + " 积分"}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {new Date(o.Time).toLocaleString()} · {o.Code}

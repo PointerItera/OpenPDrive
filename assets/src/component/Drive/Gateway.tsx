@@ -1,3 +1,4 @@
+import { SharingAdmin } from "./Sharing";
 import { SpeedAdmin, GiftAdmin } from "./Speed";
 import {
   Alert,
@@ -394,9 +395,14 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
 export function Gateway() {
   const state = useLoad<Admin>("/admin/drive");
   return (
-    <Shell title="OpenPDrive 控制台" tabs={["AI 网关", "爱发电支付", "积分管理", "存储策略", "置顶分享", "在线支付"]}>
+    <Shell
+      title="OpenPDrive 控制台"
+      tabs={["AI 网关", "爱发电支付", "积分管理", "存储策略", "置顶分享", "在线支付", "分享与直链"]}
+    >
       {(tab) =>
-        tab === 5 ? (
+        tab === 6 ? (
+          <SharingAdmin />
+        ) : tab === 5 ? (
           <SpeedAdmin />
         ) : state.value ? (
           <Settings key={tab} a={state.value} tab={tab} refresh={state.reload} />

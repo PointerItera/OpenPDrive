@@ -19,6 +19,7 @@ import { NoLabelFilledTextField, StyledCheckbox } from "../../../Common/StyledCo
 import DraggableDialog from "../../../Dialogs/DraggableDialog.tsx";
 import AppsList from "../../../Icons/AppsList.tsx";
 import SlideText from "../../../Icons/SlideText.tsx";
+import { LinkNotice } from "../../../Drive/Sharing";
 import DirectLinkItem from "./DirectLinkItem.tsx";
 
 type ViewMode = "list" | "text";
@@ -123,6 +124,7 @@ const DirectLinks = () => {
       }}
     >
       <DialogContent sx={{ pt: 0, pb: 0 }}>
+        {open && <LinkNotice close={onClose} />}
         {(targets?.length ?? 0) > 1 && (
           <ToggleButtonGroup value={viewMode} exclusive onChange={handleViewModeChange} sx={{ mb: 1 }} size="small">
             <ToggleButton value="list">

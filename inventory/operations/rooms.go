@@ -7,6 +7,7 @@ import (
 )
 
 type Room struct {
+	ReviewState, ReviewReason      string
 	Code, Title, Folder, Mode      string
 	Owner, Member, Root, Remaining int
 	Price, Expires                 int64

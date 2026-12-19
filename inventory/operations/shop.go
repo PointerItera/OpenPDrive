@@ -27,13 +27,14 @@ func (s Store) FinishSpeed(ctx context.Context, c Charge, trade string) error {
 }
 
 type TopUp struct {
+	GB                  int64
 	Code                string
 	Cents, Points, Time int64
 	Paid                bool
 }
 
 func (s Store) SpeedHistory(ctx context.Context, uid int) ([]TopUp, error) {
-	rows, err := s.Rows(ctx, "SELECT code,cents,points,created_ms,CASE WHEN trade IS NULL THEN 0 ELSE 1 END FROM opd_charge WHERE uid=? AND plan LIKE 'speed:%' ORDER BY created_ms DESC LIMIT 20", uid)
+	rows, err := s.Rows(ctx, "SELECT code,cents,points,created_ms,plan,CASE WHEN trade IS NULL THEN 0 ELSE 1 END FROM opd_charge WHERE uid=? AND plan LIKE 'speed:%' ORDER BY created_ms DESC LIMIT 20", uid)
 	if err != nil {
 		return nil, err
 	}
@@ -41,9 +42,11 @@ func (s Store) SpeedHistory(ctx context.Context, uid int) ([]TopUp, error) {
 	items := []TopUp{}
 	for rows.Next() {
 		var v TopUp
-		if err = rows.Scan(&v.Code, &v.Cents, &v.Points, &v.Time, &v.Paid); err != nil {
+		var plan string
+		if err = rows.Scan(&v.Code, &v.Cents, &v.Points, &v.Time, &plan, &v.Paid); err != nil {
 			return nil, err
 		}
+		v.GB = TrafficGB(plan)
 		items = append(items, v)
 	}
 	return items, rows.Err()

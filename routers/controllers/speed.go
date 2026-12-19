@@ -153,9 +153,15 @@ func speedName(points int64) string       { return fmt.Sprintf("云盘充值 %d 
 func speedPrice(cents int64) string       { return fmt.Sprintf("%d.%02d", cents/100, cents%100) }
 func speedPlan(pid, method string) string { return "speed:" + pid + ":" + method }
 
+func productName(o operations.Charge) string {
+	if gb := operations.TrafficGB(o.Plan); gb > 0 {
+		return fmt.Sprintf("直链流量包 %d GiB", gb)
+	}
+	return speedName(o.Points)
+}
 func (g speedConfig) form(o operations.Charge) map[string]string {
 	q := url.Values{
-		"pid": {g.PID}, "out_trade_no": {o.Code}, "name": {speedName(o.Points)}, "money": {speedPrice(o.Cents)},
+		"pid": {g.PID}, "out_trade_no": {o.Code}, "name": {productName(o)}, "money": {speedPrice(o.Cents)},
 		"notify_url": {g.Site + speedCallback + "notify"}, "return_url": {g.Site + speedCallback + "return"}, "sign_type": {"MD5"},
 	}
 	if g.Channel != "auto" {
@@ -171,8 +177,8 @@ func (g speedConfig) form(o operations.Charge) map[string]string {
 
 func SpeedCreate(c *gin.Context) {
 	var input struct {
-		Cents, Points int64
-		Channel       string
+		Cents, Points, GB int64
+		Channel           string
 	}
 	if !opsInput(c, &input) {
 		return
@@ -182,11 +188,19 @@ func SpeedCreate(c *gin.Context) {
 		driveFail(c, "在线充值暂未开放")
 		return
 	}
-	if input.Cents < g.Minimum || input.Cents > 1000000 || input.Points < 1 || input.Points > 10000000 || input.Points != input.Cents*g.Rate/100 || input.Channel != g.Channel {
+	plan := speedPlan(g.PID, g.Channel)
+	if input.GB != 0 {
+		p, e := opsStore(c).LinkPolicy(c)
+		if e != nil || !p.Meter || p.Cents <= 0 || input.Points != 0 || p.Cents != input.Cents || p.GB != input.GB || input.Channel != g.Channel {
+			driveFail(c, "流量包或支付设置有变，请刷新后重新确认")
+			return
+		}
+		plan += fmt.Sprintf(":traffic:%d", p.GB)
+	} else if input.Cents < g.Minimum || input.Cents > 1000000 || input.Points < 1 || input.Points > 10000000 || input.Points != input.Cents*g.Rate/100 || input.Channel != g.Channel {
 		driveFail(c, "充值金额或支付设置有变，请刷新后重新确认")
 		return
 	}
-	o := operations.Charge{Code: "SP" + driveID()[:30], UID: inventory.UserFromContext(c).ID, Plan: speedPlan(g.PID, g.Channel), Cents: input.Cents, Points: input.Points}
+	o := operations.Charge{Code: "SP" + driveID()[:30], UID: inventory.UserFromContext(c).ID, Plan: plan, Cents: input.Cents, Points: input.Points}
 	if err = opsStore(c).StartCharge(c, o); err != nil {
 		driveResult(c, nil, err)
 		return
@@ -206,9 +220,13 @@ func (g speedConfig) matches(o operations.Charge, q url.Values) bool {
 	} else if amount[len(amount)-2] == '.' {
 		amount += "0"
 	}
+	suffix := ""
+	if gb := operations.TrafficGB(o.Plan); gb > 0 {
+		suffix = fmt.Sprintf(":traffic:%d", gb)
+	}
 	return g.Key != "" && speedPID.MatchString(g.PID) && q.Get("pid") == g.PID && q.Get("out_trade_no") == o.Code &&
-		(method == "alipay" || method == "wxpay") && (o.Plan == speedPlan(g.PID, "auto") || o.Plan == speedPlan(g.PID, method)) &&
-		q.Get("name") == speedName(o.Points) && speedTrade.MatchString(q.Get("trade_no")) && amount == speedPrice(o.Cents)
+		(method == "alipay" || method == "wxpay") && (o.Plan == speedPlan(g.PID, "auto")+suffix || o.Plan == speedPlan(g.PID, method)+suffix) &&
+		q.Get("name") == productName(o) && speedTrade.MatchString(q.Get("trade_no")) && amount == speedPrice(o.Cents)
 }
 
 func (g speedConfig) authentic(q url.Values) bool {
@@ -316,6 +334,10 @@ func SpeedCheck(c *gin.Context) {
 			return
 		}
 		err = s.FinishSpeed(c, o, trade)
+	}
+	if gb := operations.TrafficGB(o.Plan); gb > 0 {
+		driveResult(c, gin.H{"GB": gb}, err)
+		return
 	}
 	driveResult(c, o.Points, err)
 }

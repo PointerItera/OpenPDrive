@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
@@ -690,9 +691,32 @@ func RedirectDirectLink(c *gin.Context, name string, download bool) error {
 	m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)
 	defer m.Recycle()
 
+	store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+	policy, e := store.LinkPolicy(c)
+	if e != nil {
+		return e
+	}
+	if policy.Meter || policy.Review {
+		c.Header("Cache-Control", "private, no-store")
+		owner := dl.Edges.File.OwnerID
+		src, err := m.DirectSource(c, dl)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		if policy.Review {
+			v, err := store.Snapshot(c, dl.Edges.File.ID, true)
+			if err != nil || v.Owner != owner || v.State != "approved" || len(v.Files) != 1 || v.Files[0].Entity != src.Entity().ID() {
+				c.String(403, "分享暂未通过审核")
+				return nil
+			}
+		}
+		ServePublished(c, store, owner, src, dl.Name, download, policy.Meter)
+		return nil
+	}
 	// Request entity URL
 	expire := time.Now().Add(settings.EntityUrlValidDuration(c))
-	res, earliestExpire, err := m.GetUrlForRedirectedDirectLink(c, dl,
+	res, _, err := m.GetUrlForRedirectedDirectLink(c, dl,
 		fs.WithUrlExpire(&expire),
 		fs.WithIsDownload(download),
 	)
@@ -700,8 +724,8 @@ func RedirectDirectLink(c *gin.Context, name string, download bool) error {
 		return err
 	}
 
+	c.Header("Cache-Control", "private, no-store")
 	c.Redirect(http.StatusFound, res)
-	c.Header("Cache-Control", fmt.Sprintf("public, max-age=%d", int(earliestExpire.Sub(time.Now()).Seconds())))
 	return nil
 }
 

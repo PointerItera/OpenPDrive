@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 
 	"entgo.io/ent/dialect/sql"
@@ -87,10 +88,12 @@ func NewShareClient(client *ent.Client, dbType conf.DBType, hasher hashid.Encode
 		client:      client,
 		hasher:      hasher,
 		maxSQlParam: sqlParamLimit(dbType),
+		dialect:     dbType,
 	}
 }
 
 type shareClient struct {
+	dialect     conf.DBType
 	maxSQlParam int
 	client      *ent.Client
 	hasher      hashid.Encoder
@@ -160,7 +163,21 @@ func (c *shareClient) GetByHashID(ctx context.Context, idRaw string) (*ent.Share
 		return nil, fmt.Errorf("failed to decode hash id %q: %w", idRaw, err)
 	}
 
-	return c.GetByID(ctx, id)
+	s, e := c.GetByID(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	if ctx.Value(LoadShareFile{}) == true {
+		store := operations.Store{DB: c.client, Dialect: c.dialect}
+		p, err := store.LinkPolicy(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p.Review && (s.Edges.File == nil || !store.Approved(ctx, s.Edges.File.ID, s.Edges.File.OwnerID)) {
+			return nil, ErrSourceFileInvalid
+		}
+	}
+	return s, nil
 }
 
 func (c *shareClient) GetByID(ctx context.Context, id int) (*ent.Share, error) {

@@ -12,6 +12,9 @@ import (
 
 func (s Store) migrateDrive(ctx context.Context, id string) error {
 	for _, q := range []string{
+		"CREATE TABLE IF NOT EXISTS opd_traffic (uid BIGINT PRIMARY KEY, available BIGINT NOT NULL, purchased BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_traffic_orders (ref VARCHAR(128) PRIMARY KEY, uid BIGINT NOT NULL, gb BIGINT NOT NULL, points BIGINT NOT NULL, cents BIGINT NOT NULL, created_ms BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_reviews (root_id BIGINT PRIMARY KEY, digest VARCHAR(64) NOT NULL, decision VARCHAR(12) NOT NULL, reason VARCHAR(640) NOT NULL, actor BIGINT NOT NULL, revision BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_wallet (uid BIGINT PRIMARY KEY, balance BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_ledger (id " + id + ", uid BIGINT NOT NULL, ref VARCHAR(140) UNIQUE NOT NULL, delta BIGINT NOT NULL, details VARCHAR(240) NOT NULL, created_ms BIGINT NOT NULL, held INTEGER NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_charge (code VARCHAR(48) PRIMARY KEY, uid BIGINT NOT NULL, plan VARCHAR(96) NOT NULL, cents BIGINT NOT NULL, points BIGINT NOT NULL, trade VARCHAR(80) UNIQUE, created_ms BIGINT NOT NULL)",
@@ -240,6 +243,12 @@ func (s Store) finishCharge(ctx context.Context, uid int, code, plan, trade stri
 		}
 		if e := t.exec(ctx, "UPDATE opd_charge SET trade=? WHERE code=? AND trade IS NULL", trade, code); e != nil {
 			return e
+		}
+		if gb := TrafficGB(plan); gb > 0 {
+			if c.Points != 0 || prefix != "" || cents <= 0 {
+				return ErrConflict
+			}
+			return t.grantTraffic(ctx, c.UID, code, gb, 0, cents)
 		}
 		if e := t.post(ctx, c.UID, prefix+trade, fmt.Sprintf("%s充值 · ¥%d.%02d", provider, cents/100, cents%100), c.Points, 0); e != nil {
 			return e

@@ -766,7 +766,7 @@ func (f *DBFS) getNavigator(ctx context.Context, path *fs.URI, requiredCapabilit
 		}
 
 		// retrieve state if context hint is provided
-		if stateID, ok := ctx.Value(ContextHintCtxKey{}).(uuid.UUID); ok && stateID != uuid.Nil {
+		if stateID, ok := ctx.Value(ContextHintCtxKey{}).(uuid.UUID); ok && stateID != uuid.Nil && pathFs != constants.FileSystemShare {
 			cacheKey := NavigatorStateCachePrefix + stateID.String() + "_" + navigatorId
 			if stateRaw, ok := f.stateKv.Get(cacheKey); ok {
 				if err := n.RestoreState(stateRaw.(State)); err != nil {

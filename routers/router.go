@@ -206,7 +206,7 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 	/*
 		静态资源
 	*/
-	r.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/"})))
+	r.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/", "/f/"})))
 	r.Use(middleware.SharePreview(dep))
 	r.Use(middleware.FrontendFileHandler(dep))
 	r.GET("manifest.json", controllers.Manifest)
@@ -247,6 +247,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		source.Use(middleware.ContentCORS())
 		{
 			source.OPTIONS("*option", middleware.ContentCORS())
+			source.HEAD(":id/:name", middleware.HashID(hashid.SourceLinkID), controllers.AnonymousPermLink(false))
+			source.HEAD("d/:id/:name", middleware.HashID(hashid.SourceLinkID), controllers.AnonymousPermLink(true))
 			source.GET(":id/:name",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousPermLink(false))
@@ -878,6 +880,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		{
 			drive := auth.Group("drive", middleware.RequiredScopes(types.ScopeUserInfoRead))
 			drive.GET("/wallet", controllers.DriveWallet)
+			drive.GET("/traffic", middleware.FirstPartyRequired(), controllers.UserTraffic)
+			drive.POST("/traffic", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.UserTraffic)
 			drive.GET("/speed", middleware.FirstPartyRequired(), controllers.SpeedInfo)
 			drive.POST("/speed", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.SpeedCreate)
 			drive.POST("/speed/check", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.SpeedCheck)
@@ -911,6 +915,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			admin.Use(middleware.RequiredScopes(types.ScopeAdminRead))
 			{
 				admin.GET("drive", controllers.DriveAdmin)
+				admin.GET("drive/sharing", middleware.FirstPartyRequired(), controllers.SharingAdmin)
+				admin.PUT("drive/sharing", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SharingAdmin)
+				admin.GET("drive/reviews", middleware.FirstPartyRequired(), controllers.ShareReviews)
+				admin.GET("drive/reviews/:id", middleware.FirstPartyRequired(), controllers.ShareReviews)
+				admin.POST("drive/reviews", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.ShareReviews)
 				admin.GET("drive/speed", middleware.FirstPartyRequired(), controllers.SpeedAdmin)
 				admin.PUT("drive/speed", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SpeedAdmin)
 				admin.POST("drive/gift", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.NewGift)

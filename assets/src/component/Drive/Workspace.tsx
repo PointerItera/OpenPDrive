@@ -110,6 +110,8 @@ export function Credits() {
   );
 }
 type Room = {
+  ReviewState?: string;
+  ReviewReason?: string;
   Pinned: boolean;
   Title: string;
   Code: string;
@@ -220,6 +222,18 @@ function Rooms() {
                     {r.Title}
                   </Typography>
                   <Chip size="small" label={modes[r.Mode]} />
+                  {r.ReviewState && (
+                    <Chip
+                      size="small"
+                      label={
+                        r.ReviewState === "approved"
+                          ? "已通过"
+                          : r.ReviewState === "pending"
+                            ? "待审核"
+                            : r.ReviewReason || "未通过"
+                      }
+                    />
+                  )}
                   {r.Pinned && <Chip size="small" color="primary" label="网站置顶" />}
                 </Stack>
                 <Typography
