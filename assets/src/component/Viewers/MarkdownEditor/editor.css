@@ -1,0 +1,290 @@
+.markdown-viewer-dialog.MuiDialog-paper {
+  height: calc(100% - 64px);
+  overflow: hidden;
+}
+
+.markdown-viewer-dialog.MuiDialog-paper.MuiDialog-paperFullScreen {
+  height: 100%;
+}
+
+.markdown-viewer-dialog > :first-child {
+  flex-shrink: 0;
+}
+
+.cloudreve-markdown {
+  width: 100%;
+  min-width: 0;
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cloudreve-markdown .milkdown .ProseMirror {
+  padding: 24px 24px 24px 88px;
+  min-height: 240px;
+  overflow-wrap: anywhere;
+}
+
+.cloudreve-markdown .markdown-panes {
+  display: grid;
+  min-width: 0;
+}
+
+.cloudreve-markdown .markdown-rich {
+  min-width: 0;
+  min-height: 0;
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) .markdown-panes {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) .markdown-rich {
+  overflow: auto;
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) .markdown-rich > div {
+  height: 100%;
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) .markdown-rich .milkdown {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.cloudreve-markdown:not([data-display-only="true"]) .milkdown .ProseMirror {
+  flex: 1;
+  min-height: 0;
+}
+
+.cloudreve-markdown[data-mode="split"] .markdown-panes {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.cloudreve-markdown[data-mode="split"] .markdown-source {
+  border-inline-start: 1px solid var(--mui-palette-divider, #8884);
+}
+
+.cloudreve-markdown[data-display-only="true"] .milkdown .ProseMirror {
+  min-height: 0;
+  padding: 16px;
+}
+
+.cloudreve-markdown .milkdown img {
+  max-width: 100%;
+  height: auto;
+}
+
+.cloudreve-markdown .milkdown pre {
+  overflow: auto;
+}
+
+.cloudreve-markdown .milkdown .milkdown-code-block {
+  background: var(--markdown-block-background);
+  border-radius: 6px;
+}
+
+.cloudreve-markdown .milkdown .milkdown-code-block .cm-editor,
+.cloudreve-markdown .milkdown .milkdown-code-block .cm-gutters {
+  background: transparent;
+}
+
+.cloudreve-markdown .milkdown-image-inline[data-empty="true"] {
+  display: inline-flex;
+  width: 100%;
+  outline: none;
+}
+
+.cloudreve-markdown .milkdown-image-inline [hidden] {
+  display: none;
+}
+
+.cloudreve-markdown .markdown-image-placeholder {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--markdown-block-background);
+  border-radius: 6px;
+  color: var(--crepe-color-on-surface-variant);
+  font-family: var(--crepe-font-default);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.cloudreve-markdown .markdown-image-placeholder svg {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.cloudreve-markdown .markdown-image-placeholder button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cloudreve-markdown .markdown-image-placeholder .markdown-image-upload {
+  font-weight: 600;
+}
+
+.cloudreve-markdown .markdown-image-placeholder .markdown-image-url {
+  flex: 1;
+  min-width: 80px;
+  width: 0;
+  color: var(--crepe-color-on-background);
+  font: inherit;
+}
+
+.cloudreve-markdown .markdown-image-url::placeholder {
+  color: var(--crepe-color-on-surface-variant);
+  opacity: 0.7;
+}
+
+.cloudreve-markdown .markdown-image-confirm {
+  display: inline-flex;
+}
+
+.cloudreve-markdown .markdown-image-placeholder button:focus-visible {
+  outline: 2px solid var(--crepe-color-primary);
+  outline-offset: 2px;
+}
+
+.cloudreve-markdown .markdown-image-placeholder:focus-within {
+  box-shadow: inset 0 0 0 1px var(--crepe-color-outline);
+}
+
+.cloudreve-markdown .markdown-image-error {
+  flex-basis: 100%;
+  font-size: 14px;
+}
+
+.cloudreve-markdown .markdown-image-empty,
+.cloudreve-markdown .ProseMirror[contenteditable="false"] .markdown-image-placeholder {
+  display: none;
+}
+
+.cloudreve-markdown .ProseMirror[contenteditable="false"] .markdown-image-empty:not([hidden]) {
+  display: inline;
+  color: var(--crepe-color-on-surface-variant);
+}
+
+.cloudreve-markdown .milkdown table {
+  max-width: 100%;
+}
+
+.cloudreve-markdown[data-theme="dark"] .milkdown {
+  --crepe-color-background: #0d1117;
+  --crepe-color-on-background: #e6edf3;
+  --crepe-color-surface: #161b22;
+  --crepe-color-surface-low: #21262d;
+  --crepe-color-on-surface: #e6edf3;
+  --crepe-color-on-surface-variant: #aab4bf;
+  --crepe-color-outline: #484f58;
+  --crepe-color-on-secondary: #e6edf3;
+  --crepe-color-inverse: #30363d;
+  --crepe-color-on-inverse: #e6edf3;
+}
+
+.cloudreve-markdown .milkdown .milkdown-link-preview,
+.cloudreve-markdown .milkdown .milkdown-link-edit,
+.cloudreve-markdown .milkdown .milkdown-toolbar,
+.cloudreve-markdown .milkdown .milkdown-block-handle,
+.cloudreve-markdown .milkdown .milkdown-slash-menu {
+  z-index: 1500;
+}
+
+.cloudreve-markdown .milkdown-admonition {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-inline-start: 4px solid var(--crepe-color-primary);
+  background: var(--crepe-color-surface);
+}
+
+.cloudreve-markdown .milkdown-admonition::before {
+  content: attr(data-admonition);
+  display: block;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.cloudreve-markdown span.milkdown-admonition {
+  margin: 0;
+  padding: 0 4px;
+}
+
+.cloudreve-markdown span.milkdown-admonition::before {
+  display: none;
+}
+
+.cloudreve-markdown .milkdown-frontmatter::before,
+.cloudreve-markdown .milkdown-frontmatter::after {
+  content: "---";
+  display: block;
+  opacity: 0.6;
+}
+
+@media (max-width: 720px) {
+  .cloudreve-markdown .milkdown .ProseMirror,
+  .cloudreve-markdown[data-display-only="true"] .milkdown .ProseMirror {
+    padding: 16px;
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-block-handle {
+    display: none;
+  }
+
+  .cloudreve-markdown .MuiToggleButton-root {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cloudreve-markdown .markdown-image-placeholder button,
+  .cloudreve-markdown .markdown-image-placeholder .markdown-image-url {
+    min-height: 44px;
+  }
+
+  .cloudreve-markdown .markdown-image-confirm {
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cloudreve-markdown[data-mode="split"] .markdown-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-slash-menu {
+    max-width: calc(100vw - 16px);
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-slash-menu .tab-group ul {
+    overflow-x: auto;
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-slash-menu .tab-group li {
+    white-space: nowrap;
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-slash-menu .menu-groups {
+    max-height: min(420px, 50dvh);
+  }
+
+  .cloudreve-markdown .milkdown .milkdown-slash-menu .menu-group li {
+    min-width: 0;
+  }
+}

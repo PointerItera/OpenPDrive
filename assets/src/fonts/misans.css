@@ -1,0 +1,38 @@
+/* MiSans by Xiaomi. Original web fonts from https://hyperos.mi.com/font/zh/download/ */
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 100 449;
+  font-display: swap;
+  src:
+    local("MiSans Regular");
+}
+
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 450 599;
+  font-display: swap;
+  src:
+    local("MiSans Medium");
+}
+
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: swap;
+  src:
+    local("MiSans Bold");
+}
+
+body {
+  font-family: "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
