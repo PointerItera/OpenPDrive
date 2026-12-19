@@ -16,6 +16,7 @@ export enum ConfigLoadState {
   NotLoaded,
   CacheHit,
   Loaded,
+  Failed,
 }
 
 export interface SiteConfigSlice {
@@ -47,6 +48,7 @@ const initialState: SiteConfigSlice = {
     loaded: ConfigLoadState.NotLoaded,
     config: {},
   },
+  vas: { loaded: ConfigLoadState.NotLoaded, config: {} },
   thumb: {
     loaded: ConfigLoadState.NotLoaded,
     config: {},
@@ -112,8 +114,44 @@ const preProcessors: {
   },
 };
 
-export const isSiteConfig = (value: unknown): value is SiteConfig =>
+const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+
+export const isSiteConfig = (value: unknown, section: string): value is SiteConfig => {
+  if (!isObject(value)) return false;
+  if (section === "basic") {
+    if (typeof value.title !== "string" && typeof value.instance_id !== "string") return false;
+    if (
+      value.custom_nav_items != null &&
+      (!Array.isArray(value.custom_nav_items) ||
+        !value.custom_nav_items.every(
+          (item) =>
+            isObject(item) &&
+            typeof item.url === "string" &&
+            typeof item.name === "string" &&
+            (item.group_ids == null || Array.isArray(item.group_ids)),
+        ))
+    )
+      return false;
+  }
+  if (section === "explorer" && value.file_viewers != null) {
+    return (
+      Array.isArray(value.file_viewers) &&
+      value.file_viewers.every(
+        (group) =>
+          isObject(group) &&
+          Array.isArray(group.viewers) &&
+          group.viewers.every(
+            (viewer) =>
+              isObject(viewer) &&
+              Array.isArray(viewer.exts) &&
+              (viewer.required_group_permission == null || Array.isArray(viewer.required_group_permission)),
+          ),
+      )
+    );
+  }
+  return true;
+};
 
 const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
   Object.entries(initial).forEach(([key, _value]) => {
@@ -124,7 +162,7 @@ const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
 
     try {
       const configCache: unknown = JSON.parse(cacheContent);
-      if (!isSiteConfig(configCache)) {
+      if (!isSiteConfig(configCache, key)) {
         localStorage.removeItem(`siteConfigCache_${key}`);
         return;
       }
@@ -157,6 +195,10 @@ export const siteConfigSlice = createSlice({
   initialState: loadSiteConfigCache(initialState),
   // The `reducers` field lets us define reducers and generate associated actions
   reducers: {
+    configFailed: (state, action: PayloadAction<string>) => {
+      const entry = state[action.payload];
+      if (entry?.loaded === ConfigLoadState.NotLoaded) entry.loaded = ConfigLoadState.Failed;
+    },
     applySetting: (
       state,
       action: PayloadAction<{
@@ -189,4 +231,4 @@ export const siteConfigSlice = createSlice({
 });
 
 export default siteConfigSlice.reducer;
-export const { applySetting } = siteConfigSlice.actions;
+export const { applySetting, configFailed } = siteConfigSlice.actions;

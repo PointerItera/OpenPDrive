@@ -7,6 +7,7 @@ import { Suspense, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { markPageMounted } from "./component/Common/ErrorBoundary.tsx";
 import FileIconSnackbar from "./component/Common/Snackbar/FileIconSnackbar.tsx";
 import LoadingSnackbar from "./component/Common/Snackbar/LoadingSnackbar.tsx";
 import { ServiceWorkerUpdateAction } from "./component/Common/Snackbar/snackbar.tsx";
@@ -146,11 +147,10 @@ export const applyThemeWithOverrides = (themeConfig: ThemeOptions): ThemeOptions
 };
 
 export const useGeneratedTheme = (preferedDark?: boolean, subTheme?: boolean) => {
-  const themes = useAppSelector((state) => state.siteConfig.basic.config.themes);
-  const defaultTheme = useAppSelector((state) => state.siteConfig.basic.config.default_theme);
+  const themes = useAppSelector((state) => state.siteConfig.basic.config?.themes);
+  const defaultTheme = useAppSelector((state) => state.siteConfig.basic.config?.default_theme);
   const preferredTheme = useAppSelector((state) => state.globalState.preferredTheme);
-  let darkMode = useAppSelector((state) => state.globalState.darkMode);
-  darkMode = darkMode;
+  const darkMode = useAppSelector((state) => state.globalState.darkMode);
   const prefersDarkMode = useMediaQuery("(prefers-color-scheme: dark)");
   const mode =
     preferedDark !== undefined
@@ -165,31 +165,22 @@ export const useGeneratedTheme = (preferedDark?: boolean, subTheme?: boolean) =>
           ? "dark"
           : "light";
   const theme = useMemo(() => {
-    // Determine preferred theme
-    var themeConfig = {} as ThemeOptions;
-    if (themes) {
-      try {
-        const themeOptions = JSON.parse(themes) as themeOptions;
-        themeConfig = getPreferredTheme(themeOptions, mode, preferredTheme, defaultTheme);
-      } catch (e) {
-        console.log("failed to parse theme config, using default", e);
-      }
+    // Use the built-in palette if a custom theme cannot be constructed.
+    const build = (options: ThemeOptions = {}) =>
+      createTheme(applyThemeWithOverrides({ ...options, palette: { ...options.palette, mode } }));
+    let t;
+    try {
+      const options = themes ? getPreferredTheme(JSON.parse(themes), mode, preferredTheme, defaultTheme) : undefined;
+      t = build(options);
+    } catch {
+      console.warn("Invalid custom theme, using the default palette");
+      t = build();
     }
-
-    themeConfig = {
-      ...themeConfig,
-      palette: {
-        ...themeConfig.palette,
-        mode: mode,
-      },
-    };
-
-    const t = createTheme(applyThemeWithOverrides(themeConfig));
     if (!subTheme) {
-      changeThemeColor(themeConfig?.palette?.mode === "light" ? t.palette.grey[100] : t.palette.grey[900]);
+      changeThemeColor(t.palette.mode === "light" ? t.palette.grey[100] : t.palette.grey[900]);
     }
     return t;
-  }, [prefersDarkMode, preferredTheme, defaultTheme, themes, darkMode]);
+  }, [mode, preferredTheme, defaultTheme, themes, subTheme]);
 
   return theme;
 };
@@ -289,7 +280,7 @@ const StyledMaterialDesignContent = styled(MaterialDesignContent)(({ theme }) =>
 }));
 
 const AppContent = () => {
-  const title = useAppSelector((state) => state.siteConfig.basic.config.title);
+  const title = useAppSelector((state) => state.siteConfig.basic.config?.title);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const scrollBar = {
@@ -323,6 +314,7 @@ const AppContent = () => {
   };
 
   useEffect(() => {
+    markPageMounted();
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";
   }, []);

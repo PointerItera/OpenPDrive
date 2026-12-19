@@ -116,11 +116,17 @@ const PreferenceSetting = ({ setting, setSetting }: PreferenceSettingProps) => {
   };
 
   const themeOptions: ThemeOption = useMemo(() => {
-    if (themes) {
-      return JSON.parse(themes);
+    try {
+      const parsed = JSON.parse(themes || "{}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      return Object.fromEntries(
+        Object.entries(parsed).filter(
+          ([, option]) => !!option && typeof option === "object" && "light" in option && !!option.light,
+        ),
+      );
+    } catch {
+      return {};
     }
-
-    return {};
   }, [themes]);
 
   const applyTheme = (color: string) => {

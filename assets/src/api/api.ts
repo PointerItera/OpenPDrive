@@ -120,11 +120,12 @@ export function getSiteConfig(section: string, retry = false): ThunkResponse<Sit
         "/site/config/" + section,
         {
           method: "GET",
+          timeout: 8000,
           params: retry ? { _retry: Date.now() } : undefined,
         },
         {
           ...defaultOpts,
-          bypassSnackbar: (e) => isRequestAbortedError(e),
+          bypassSnackbar: (e) => !retry || isRequestAbortedError(e),
           errorSnackbarMsg: (e) => i18n.t("errLoadingSiteConfig", { ns: "common" }) + e.message,
         },
       ),

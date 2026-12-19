@@ -1,3 +1,4 @@
+import { Alert, Button } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { useEffect } from "react";
 import { ConfigLoadState } from "../../../redux/siteConfigSlice.ts";
@@ -18,6 +19,13 @@ const SessionIntro = () => {
       dispatch(setHeadlessFrameLoading(false));
     }
   }, [loginConfigLoading]);
+  if (loginConfigLoading === ConfigLoadState.Failed) {
+    return (
+      <Alert severity="warning" action={<Button onClick={() => void dispatch(loadSiteConfig("login"))}>重试</Button>}>
+        暂时无法加载登录配置，请检查网络后重试。
+      </Alert>
+    );
+  }
   return <>{loginConfigLoading != ConfigLoadState.NotLoaded && <Outlet />}</>;
 };
 
