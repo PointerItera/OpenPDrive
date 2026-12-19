@@ -876,6 +876,7 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		{
 			drive := auth.Group("drive", middleware.RequiredScopes(types.ScopeUserInfoRead))
 			drive.GET("/wallet", controllers.DriveWallet)
+			drive.GET("/assistant", controllers.DriveAssistant)
 			drive.POST("/charge", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.DriveCharge)
 			drive.POST("/verify", middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.DriveVerify)
 			drive.POST("/ask", middleware.RequiredScopes(types.ScopeFilesRead, types.ScopeUserInfoWrite), controllers.DriveAsk)

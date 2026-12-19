@@ -12,7 +12,11 @@ import {
 } from "@mui/material";
 import { useState } from "react";
 import { Shell, Entry, Ledger, useAPI, useLoad, row, Card, Run, success, Wait } from "./Shared";
+import { Backups, Backup, AssistantOptions } from "./AIGateway";
+import { AssistantStyle } from "./AssistantIcon";
 type Config = {
+  Backups: Backup[] | null;
+  Assistant: AssistantStyle;
   Base: string;
   Model: string;
   Keys: string[];
@@ -214,6 +218,11 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
   const api = useAPI();
   const [v, set] = useState(a.config);
   const [keys, change] = useState("");
+  const splitKeys = (text: string) =>
+    text
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean);
   const [featured, pin] = useState(a.featured ? location.origin + "/join/" + a.featured : "");
   const [email, user] = useState(""),
     [reason, note] = useState(""),
@@ -237,14 +246,18 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
       disabled={tab === 1 && v.Pay && Object.keys(payment.errors).length > 0}
       on={async () => {
         await api(
-          "/admin/drive",
+          "/admin/drive?section=" + (tab === 1 ? "payment" : "ai"),
           {
             ...v,
             Plan: tab === 1 && v.Pay ? payment.plan : v.Plan,
-            Keys: keys
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean),
+            Keys: splitKeys(keys),
+            Backups: (v.Backups ?? []).map(({ ID, Base, Model, Disabled, draft }) => ({
+              ID,
+              Base,
+              Model,
+              Disabled,
+              Keys: splitKeys(draft ?? ""),
+            })),
           },
           "PUT",
         );
@@ -257,11 +270,12 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
   );
   if (tab === 0)
     return (
-      <Card title="AI 网关" sub="使用兼容 Chat Completions 的上游，按顺序轮换密钥，单次最多尝试 3 个。">
+      <Card title="AI 网关" sub="主线路不可用时按顺序切换备用线路。每条线路独立轮换密钥，支持 Chat Completions。">
         <FormControlLabel
           control={<Switch checked={v.AI} onChange={(e) => set({ ...v, AI: e.target.checked })} />}
           label="开放资料问答和智能整理"
         />
+        <Typography fontWeight={600}>主线路</Typography>
         {field("Base", "上游 API 地址，含 /v1")}
         {field("Model", "模型 ID")}
         <TextField
@@ -273,11 +287,13 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
           helperText={"已保存 " + a.keys + " 个密钥。每行一个，留空保留原池，更换地址需重新填写。"}
           sx={{ "& textarea": { WebkitTextSecurity: "disc" } }}
         />
+        <Backups lines={v.Backups ?? []} change={(Backups) => set({ ...v, Backups })} />
         <Stack {...row}>
           {field("Rate", "每千 tokens 积分", "number")}
           {field("Limit", "每次预留与扣费上限", "number")}
         </Stack>
-        <Alert severity="info">按输入和输出总用量计费，向上取整。没有用量或请求失败将返还预留积分。</Alert>
+        <Alert severity="info">仅按成功线路返回的总用量计费，向上取整。全部失败则退回预留积分。</Alert>
+        <AssistantOptions value={v.Assistant} change={(Assistant) => set({ ...v, Assistant })} />
         {save}
       </Card>
     );

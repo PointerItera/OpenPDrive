@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
@@ -33,6 +32,8 @@ import (
 )
 
 type gateway struct {
+	Backups                                    []aiLine
+	Assistant                                  assistantStyle
 	Base, Model, Creator, Token, Plan, Payment string
 	Keys                                       []string
 	Rate, Limit, Cents, Points                 int64
@@ -181,30 +182,35 @@ func DriveAdmin(c *gin.Context) {
 	}
 	if c.Request.Method == "PUT" {
 		var x gateway
-		if !opsInput(c, &x) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+		if c.ShouldBindJSON(&x) != nil {
+			driveFail(c, "请检查设置或减少密钥和图片大小")
 			return
 		}
-		x.Base = strings.TrimRight(strings.TrimSpace(x.Base), "/")
-		if len(x.Keys) == 0 && x.Base == g.Base {
-			x.Keys = g.Keys
+		// Keep the two settings tabs independent, including writes from older clients.
+		switch c.Query("section") {
+		case "payment":
+			x.AI, x.Base, x.Model, x.Keys, x.Rate, x.Limit, x.Backups, x.Assistant = g.AI, g.Base, g.Model, g.Keys, g.Rate, g.Limit, g.Backups, g.Assistant
+		case "ai":
+			x.Pay, x.Creator, x.Token, x.Payment, x.Plan, x.Cents, x.Points = g.Pay, g.Creator, g.Token, g.Payment, g.Plan, g.Cents, g.Points
+		default:
+			if x.Backups == nil {
+				x.Backups = g.Backups
+				x.Assistant = g.Assistant
+			}
+		}
+		if c.Query("section") != "payment" {
+			if err := x.prepareAI(g); err != nil {
+				driveFail(c, err.Error())
+				return
+			}
 		}
 		x.Creator = strings.TrimSpace(x.Creator)
 		x.Token = strings.TrimSpace(x.Token)
 		if x.Token == "" && x.Creator == strings.TrimSpace(g.Creator) {
 			x.Token = g.Token
 		}
-		u, err := url.Parse(x.Base)
-		if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) || x.Rate < 1 || x.Rate > 10000 || x.Limit < 1 || x.Limit > 1000000 || len(x.Keys) > 64 || len(x.Model) > 96 || x.AI && (len(x.Keys) == 0 || !opsText(x.Model, 80)) {
-			driveFail(c, "请检查 AI 地址、模型、密钥池与计费参数。更换地址时请重填密钥。")
-			return
-		}
-		for _, key := range x.Keys {
-			if !opsText(key, 1024) || strings.ContainsAny(key, "\r\n") {
-				driveFail(c, "请检查密钥格式")
-				return
-			}
-		}
-		if x.Pay {
+		if x.Pay && c.Query("section") != "ai" {
 			if err := normalizePayment(&x); err != nil {
 				driveFail(c, err.Error())
 				return
@@ -216,6 +222,10 @@ func DriveAdmin(c *gin.Context) {
 			return
 		}
 		data, _ := json.Marshal(x)
+		if len(data) > 47<<10 {
+			driveFail(c, "配置过大，请减少密钥数量或缩小悬浮窗头像")
+			return
+		}
 		e = opsStore(c).Put(c, "gateway", base64.StdEncoding.EncodeToString(a.Seal(nil, nil, data, []byte("OpenPDrive"))))
 		if e != nil {
 			driveResult(c, nil, e)
@@ -224,8 +234,7 @@ func DriveAdmin(c *gin.Context) {
 		g = x
 	}
 	n, token := len(g.Keys), g.Token != ""
-	g.Token = ""
-	g.Keys = []string{}
+	g.redact()
 	_, items, e := opsStore(c).Wallet(c, 0)
 	featured, err := opsStore(c).Lookup(c, "featured")
 	if err != nil {
@@ -283,7 +292,7 @@ func DriveWallet(c *gin.Context) {
 		return
 	}
 	b, entries, e := s.Wallet(c, uid)
-	driveResult(c, gin.H{"balance": b, "ledger": entries, "ai": g.AI, "rate": g.Rate, "limit": g.Limit, "model": g.Model, "pay": g.Pay, "cents": g.Cents, "points": g.Points}, e)
+	driveResult(c, gin.H{"balance": b, "ledger": entries, "ai": g.AI, "fallback": len(g.lines()) > 1, "rate": g.Rate, "limit": g.Limit, "model": g.Model, "pay": g.Pay, "cents": g.Cents, "points": g.Points}, e)
 }
 func DriveCharge(c *gin.Context) {
 	g, e := config(c)
@@ -419,8 +428,6 @@ func DriveWebhook(c *gin.Context) {
 	c.JSON(200, gin.H{"ec": 200})
 }
 
-var poolCursor atomic.Uint64
-
 type aiResult struct {
 	Answer       string
 	Cost, Tokens int64
@@ -457,27 +464,15 @@ func aiCall(c *gin.Context, prompt, task string, parse func(string) error) (aiRe
 			_ = s.Settle(context.Background(), ref, task+" · 失败已解冻", 0)
 		}
 	}()
-	start := int(poolCursor.Add(1)-1) % len(g.Keys)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 75*time.Second)
 	defer cancel()
-	for i := 0; i < min(len(g.Keys), 3); i++ {
-		var result completion
-		e = upstream(ctx, g.Base+"/chat/completions", g.Keys[(start+i)%len(g.Keys)], gin.H{"model": g.Model, "messages": []gin.H{{"role": "user", "content": prompt}}, "max_tokens": 2048, "stream": false}, &result)
-		if e != nil || len(result.Choices) == 0 {
-			continue
-		}
-		answer := strings.TrimSpace(result.Choices[0].Message.Content)
-		tokens := result.Usage.Total
-		if answer == "" || tokens <= 0 || tokens > 10000000 || parse != nil && parse(answer) != nil {
-			break
-		}
-		cost := min(g.Limit, (tokens*g.Rate+999)/1000)
-		e = s.Settle(context.Background(), ref, fmt.Sprintf("%s · %s · %d tokens", task, g.Model, tokens), cost)
-		if e != nil {
-			return out, errors.New("积分结算异常，请检查流水")
-		}
-		settled = true
-		return aiResult{answer, cost, tokens, g.Model}, nil
+	result, err := g.complete(ctx, prompt, parse)
+	if err != nil {
+		return out, errors.New("上游不可用、返回格式异常或缺少用量，本次不扣积分")
 	}
-	return out, errors.New("上游不可用、返回格式异常或缺少用量，本次不扣积分")
+	if err = s.Settle(context.Background(), ref, fmt.Sprintf("%s · %s · %d tokens", task, result.Model, result.Tokens), result.Cost); err != nil {
+		return out, errors.New("积分结算异常，请检查流水")
+	}
+	settled = true
+	return result, nil
 }

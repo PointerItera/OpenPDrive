@@ -306,6 +306,7 @@ function Organizer() {
             {wallet.value.ai
               ? "将文件名和整理要求发送给 " +
                 wallet.value.model +
+                (wallet.value.fallback ? "（失败时会转交备用模型）" : "") +
                 "，每千 tokens " +
                 wallet.value.rate +
                 " 积分，本次最多 " +

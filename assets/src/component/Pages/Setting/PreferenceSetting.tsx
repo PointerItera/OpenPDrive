@@ -40,6 +40,7 @@ import CheckboxChecked from "../../Icons/CheckboxChecked.tsx";
 import FolderArrowRightOutlined from "../../Icons/FolderArrowRightOutlined.tsx";
 import RectangleLandscapeSync from "../../Icons/RectangleLandscapeSync.tsx";
 import RectangleLandscapeSyncOff from "../../Icons/RectangleLandscapeSyncOff.tsx";
+import { AssistantPreference } from "../../Drive/AssistantIcon";
 import SettingForm from "./SettingForm.tsx";
 
 export interface PreferenceSettingProps {
@@ -192,6 +193,9 @@ const PreferenceSetting = ({ setting, setSetting }: PreferenceSettingProps) => {
 
   return (
     <Stack spacing={3}>
+      <SettingForm title="指向 AI" anchorId="assistant">
+        <AssistantPreference />
+      </SettingForm>
       <SettingForm title={t("setting.language")} lgWidth={3}>
         <FormControl fullWidth>
           <DenseSelect value={i18next.language} onChange={(e) => dispatch(selectLanguage(e.target.value as string))}>

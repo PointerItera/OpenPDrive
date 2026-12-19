@@ -219,7 +219,7 @@ export function HomePage() {
           </Stack>
         )}
         <Typography color="text.secondary" variant="caption" display="block" align="center" sx={{ pb: 2 }}>
-          OpenPDrive-1.1.0（Powered by Cloudreve）
+          OpenPDrive-1.2.0（Powered by Cloudreve）
         </Typography>
       </Box>
     </CloudPage>

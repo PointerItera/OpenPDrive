@@ -1,5 +1,5 @@
 import { Box, useMediaQuery, useTheme } from "@mui/material";
-import { createContext, useEffect } from "react";
+import { createContext, useEffect, lazy, Suspense } from "react";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import { Outlet, useLocation } from "react-router-dom";
@@ -17,6 +17,8 @@ import Main from "./NavBar/AppMain.tsx";
 import SplitHandle from "./NavBar/SplitHandle.tsx";
 import TopAppBar from "./NavBar/TopAppBar.tsx";
 import { AnnouncementProvider } from "../Announcements/Feed";
+
+const FloatingAI = lazy(() => import("../Drive/FloatingAI"));
 
 export enum PageVariant {
   default,
@@ -44,6 +46,7 @@ const NavBarFrame = ({ variant }: NavBarFrameProps) => {
   const isTouch = useMediaQuery("(pointer: coarse)");
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const location = useLocation();
+  const viewer = SessionManager.currentLoginOrNull()?.user.id;
 
   useEffect(() => {
     if (isMobile) {
@@ -69,6 +72,11 @@ const NavBarFrame = ({ variant }: NavBarFrameProps) => {
             <Uploader />
             {variant != PageVariant.dashboard && <SearchPopup />}
             <Main />
+            {viewer && variant !== PageVariant.dashboard && (
+              <Suspense fallback={null}>
+                <FloatingAI key={viewer} />
+              </Suspense>
+            )}
           </AnnouncementProvider>
         </DndProvider>
       </Box>
