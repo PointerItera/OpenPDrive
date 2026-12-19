@@ -38,6 +38,19 @@ func membershipFixture(t *testing.T) Store {
 	require.NoError(t, s.Publish(ctx, Plan{Title: "专业版", GroupID: 4, Monthly: 100, Yearly: 950}, 2))
 	return s
 }
+func TestMembershipDefaultDatabase(t *testing.T) {
+	s := membershipFixture(t)
+	s.Dialect = ""
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	require.NoError(t, s.Credit(ctx, 2, "initial", "test", 100, false))
+	require.NoError(t, s.Purchase(ctx, 2, 2, 1, Purchase{"month", "default-database", 100, 0}, now))
+	require.NoError(t, s.refundGroup(ctx, 1, 1, 2, now+1))
+	balance, _, err := s.Wallet(ctx, 2)
+	require.NoError(t, err)
+	require.EqualValues(t, 100, balance)
+}
+
 func TestMembershipPaymentAndExpiry(t *testing.T) {
 	s := membershipFixture(t)
 	c := context.Background()

@@ -109,7 +109,9 @@ func extend(at int64, months int) int64 {
 }
 func (s Store) lockBuyer(ctx context.Context, uid int) (int, error) {
 	q := "SELECT group_users FROM users WHERE id=? AND deleted_at IS NULL AND status='active'"
-	if s.Dialect != conf.SQLiteDB {
+	// An empty database type also selects SQLite in a default installation.
+	switch s.Dialect {
+	case conf.MySqlDB, conf.MariaDB, conf.PostgresDB:
 		q += " FOR UPDATE"
 	}
 	var gid int
