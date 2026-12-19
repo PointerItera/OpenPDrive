@@ -34,6 +34,7 @@ type Purchase struct {
 	Request  string `json:"request_id"`
 	Price    int64  `json:"points"`
 	Expected int64  `json:"expected_expiry"`
+	Revision int64  `json:"revision"`
 }
 
 func CanPurchase(u *ent.User) bool { return u != nil && u.ID != 1 && regular(u.Edges.Group) }
@@ -68,17 +69,25 @@ func (s Store) insertID(ctx context.Context, q string, args ...any) (int64, erro
 	return r.LastInsertId()
 }
 
+func (s Store) validateGroupPlan(ctx context.Context, p Plan, def int) error {
+	if p.GB != 0 || p.Points != 0 || p.Cents != 0 || p.GroupID <= 3 || p.GroupID == def || strings.TrimSpace(p.Title) == "" || p.Monthly < 0 || p.Yearly < 0 || p.Monthly > 99999999 || p.Yearly > 99999999 || (p.Monthly == 0 && p.Yearly == 0) {
+		return ErrPeriod
+	}
+
+	g, e := s.DB.Group.Get(ctx, p.GroupID)
+	if e != nil || !regular(g) {
+		return ErrGroup
+	}
+	return nil
+}
+
 func (s Store) Publish(ctx context.Context, p Plan, def int) error {
 	if p.GB != 0 || p.Points != 0 {
 		return s.publishQuota(ctx, p)
 	}
-	if p.GroupID <= 3 || p.GroupID == def || strings.TrimSpace(p.Title) == "" || p.Monthly < 0 || p.Yearly < 0 || p.Monthly > 99999999 || p.Yearly > 99999999 || (p.Monthly == 0 && p.Yearly == 0) {
-		return ErrPeriod
-	}
 	return s.Txn(ctx, func(t Store) error {
-		g, e := t.DB.Group.Get(ctx, p.GroupID)
-		if e != nil || !regular(g) {
-			return ErrGroup
+		if err := t.validateGroupPlan(ctx, p, def); err != nil {
+			return err
 		}
 		id, e := t.insertID(ctx, "INSERT INTO disk_plans(title,gb,cents,instructions,active,created_ms) VALUES(?,0,0,?,1,?)", p.Title, p.Instructions, time.Now().UnixMilli())
 		if e != nil {
@@ -200,9 +209,12 @@ func (s Store) Purchase(ctx context.Context, uid, def int, plan int64, p Purchas
 		var gid int
 		var title, desc string
 		var monthly, yearly int64
-		e = t.One(ctx, "SELECT g.gid,g.monthly,g.yearly,p.title,p.instructions FROM opd_group_plans g JOIN disk_plans p ON p.id=g.plan_id WHERE p.id=? AND p.active=1", []any{plan}, &gid, &monthly, &yearly, &title, &desc)
+		e = t.One(ctx, "SELECT g.gid,g.monthly,g.yearly,p.title,p.instructions FROM opd_group_plans g JOIN disk_plans p ON p.id=g.plan_id LEFT JOIN opd_plan_versions v ON v.plan_id=p.id WHERE p.id=? AND p.active=1 AND COALESCE(v.revision,0)=?", []any{plan, p.Revision}, &gid, &monthly, &yearly, &title, &desc)
+		if errors.Is(e, sql.ErrNoRows) {
+			return ErrPlanChanged
+		}
 		if e != nil {
-			return ErrConflict
+			return e
 		}
 		target, e := t.DB.Group.Get(ctx, gid)
 		if e != nil || gid <= 3 || gid == def || !regular(target) {

@@ -65,6 +65,7 @@ func (s Store) Migrate(ctx context.Context) error {
 		}
 	}
 	for _, ddl := range []string{
+		"CREATE TABLE IF NOT EXISTS opd_plan_versions(plan_id BIGINT PRIMARY KEY, revision BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_quota_plans(plan_id BIGINT PRIMARY KEY,points BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_quota_orders(order_id BIGINT PRIMARY KEY,points BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_mail_outbox(ref VARCHAR(160) PRIMARY KEY,uid BIGINT NOT NULL,kind VARCHAR(16) NOT NULL,product VARCHAR(180) NOT NULL,amount VARCHAR(64) NOT NULL,due BIGINT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)",
@@ -96,6 +97,7 @@ func (s Store) exec(ctx context.Context, q string, args ...any) error {
 }
 
 type Plan struct {
+	Revision     int64  `json:"revision"`
 	Points       int64  `json:"points"`
 	GroupID      int    `json:"group_id"`
 	GroupName    string `json:"group_name"`
@@ -110,7 +112,7 @@ type Plan struct {
 }
 
 func (s Store) Plans(ctx context.Context) ([]Plan, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT p.id,p.title,p.gb,p.cents,p.instructions,COALESCE(g.gid,0),COALESCE(g.monthly,0),COALESCE(g.yearly,0),COALESCE(q.points,0) FROM disk_plans p LEFT JOIN opd_quota_plans q ON q.plan_id=p.id LEFT JOIN opd_group_plans g ON g.plan_id=p.id WHERE p.active=1 ORDER BY p.id DESC")
+	rows, err := s.DB.QueryContext(ctx, "SELECT p.id,p.title,p.gb,p.cents,p.instructions,COALESCE(g.gid,0),COALESCE(g.monthly,0),COALESCE(g.yearly,0),COALESCE(q.points,0),COALESCE(v.revision,0) FROM disk_plans p LEFT JOIN opd_plan_versions v ON v.plan_id=p.id LEFT JOIN opd_quota_plans q ON q.plan_id=p.id LEFT JOIN opd_group_plans g ON g.plan_id=p.id WHERE p.active=1 ORDER BY p.id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +120,7 @@ func (s Store) Plans(ctx context.Context) ([]Plan, error) {
 	plans := []Plan{}
 	for rows.Next() {
 		var p Plan
-		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions, &p.GroupID, &p.Monthly, &p.Yearly, &p.Points); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions, &p.GroupID, &p.Monthly, &p.Yearly, &p.Points, &p.Revision); err != nil {
 			return nil, err
 		}
 		plans = append(plans, p)
@@ -134,10 +136,10 @@ func (s Store) Retire(ctx context.Context, id int64) error {
 }
 
 // Capture the price and terms in one statement. A retired plan cannot be ordered.
-func (s Store) Order(ctx context.Context, user int, plan int64) error {
+func (s Store) Order(ctx context.Context, user int, plan, revision int64) error {
 	now := time.Now().UnixMilli()
 	return s.exec(ctx, `INSERT INTO disk_orders(buyer,plan_id,title,gb,cents,instructions,state,created_ms,changed_ms,pending_key)
- SELECT ?,id,title,gb,cents,instructions,'pending',?,?,? FROM disk_plans WHERE id=? AND active=1 AND gb>0 AND cents>0`, user, now, now, fmt.Sprintf("%d/%d", user, plan), plan)
+ SELECT ?,id,title,gb,cents,instructions,'pending',?,?,? FROM disk_plans p LEFT JOIN opd_plan_versions v ON v.plan_id=p.id WHERE p.id=? AND active=1 AND gb>0 AND cents>0 AND COALESCE(v.revision,0)=?`, user, now, now, fmt.Sprintf("%d/%d", user, plan), plan, revision)
 }
 
 // Paid orders are the storage entitlement. Conditional transitions prevent

@@ -44,7 +44,7 @@ func TestMembershipDefaultDatabase(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	require.NoError(t, s.Credit(ctx, 2, "initial", "test", 100, false))
-	require.NoError(t, s.Purchase(ctx, 2, 2, 1, Purchase{"month", "default-database", 100, 0}, now))
+	require.NoError(t, s.Purchase(ctx, 2, 2, 1, Purchase{"month", "default-database", 100, 0, 0}, now))
 	require.NoError(t, s.refundGroup(ctx, 1, 1, 2, now+1))
 	balance, _, err := s.Wallet(ctx, 2)
 	require.NoError(t, err)
@@ -55,13 +55,13 @@ func TestMembershipPaymentAndExpiry(t *testing.T) {
 	s := membershipFixture(t)
 	c := context.Background()
 	now := time.Date(2028, 1, 31, 1, 0, 0, 0, time.UTC).UnixMilli()
-	p := Purchase{"month", "monthly-00000001", 100, 0}
+	p := Purchase{"month", "monthly-00000001", 100, 0, 0}
 	require.ErrorIs(t, s.Purchase(c, 2, 2, 1, p, now), ErrFunds)
 	require.NoError(t, s.StartCharge(c, Charge{UID: 2, Code: "paid", Plan: "afd", Cents: 1100, Points: 1100}))
 	require.NoError(t, s.FinishCharge(c, 2, "paid", "afd", "charge1", 1100))
-	require.Error(t, s.Order(c, 2, 1))
+	require.Error(t, s.Order(c, 2, 1, 0))
 	require.Error(t, s.Purchase(c, 1, 2, 1, p, now))
-	require.ErrorIs(t, s.Purchase(c, 2, 2, 1, Purchase{"year", p.Request, 100, 0}, now), ErrPeriod)
+	require.ErrorIs(t, s.Purchase(c, 2, 2, 1, Purchase{"year", p.Request, 100, 0, 0}, now), ErrPeriod)
 	var wg sync.WaitGroup
 	successes := make(chan int, 2)
 	for i := range 2 {
@@ -90,7 +90,7 @@ func TestMembershipPaymentAndExpiry(t *testing.T) {
 	check(4, 1000, feb)
 	p.Expected = feb
 	require.ErrorIs(t, s.Purchase(c, 2, 2, 1, p, now), ErrConflict)
-	renew := Purchase{"year", "yearly-000000001", 950, feb}
+	renew := Purchase{"year", "yearly-000000001", 950, feb, 0}
 	require.NoError(t, s.Purchase(c, 2, 2, 1, renew, now+1))
 	end := time.Date(2029, 2, 28, 1, 0, 0, 0, time.UTC).UnixMilli()
 	check(4, 50, end)
@@ -118,7 +118,7 @@ func TestMembershipEligibilityAndManualChange(t *testing.T) {
 	require.NoError(t, e)
 	require.Len(t, groups, 2)
 	require.NoError(t, s.Credit(ctx, 2, "initial", "bonus", 200, false))
-	p := Purchase{"month", "purchase-0000001", 100, 0}
+	p := Purchase{"month", "purchase-0000001", 100, 0, 0}
 	now := time.Now().UnixMilli()
 	require.NoError(t, s.Purchase(ctx, 2, 2, 1, p, now))
 	require.NoError(t, s.ChangeOrder(ctx, 1, 1, "refunded", true))

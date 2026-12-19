@@ -12,15 +12,15 @@ func TestStackQuotaWithoutChangingMembership(t *testing.T) {
 	s := membershipFixture(t)
 	now := time.Now().UnixMilli()
 	require.NoError(t, s.Credit(ctx, 2, "seed", "seed", 200, false))
-	require.NoError(t, s.Purchase(ctx, 2, 2, 1, Purchase{"month", "membership-first", 100, 0}, now))
+	require.NoError(t, s.Purchase(ctx, 2, 2, 1, Purchase{"month", "membership-first", 100, 0, 0}, now))
 	before, e := s.Subscription(ctx, 2)
 	require.NoError(t, e)
 	require.NoError(t, s.Publish(ctx, Plan{Title: "Extra", GB: 10, Points: 45}, 2))
 	buy := func(request string, price int64) error {
-		return s.Purchase(ctx, 2, 2, 2, Purchase{"quota", request, price, 0}, now)
+		return s.Purchase(ctx, 2, 2, 2, Purchase{"quota", request, price, 0, 0}, now)
 	}
 	require.Error(t, buy("quota-request-001", 1))
-	require.Error(t, s.Order(ctx, 2, 2))
+	require.Error(t, s.Order(ctx, 2, 2, 0))
 	require.NoError(t, buy("quota-request-001", 45))
 	require.Error(t, buy("quota-request-001", 45))
 	require.NoError(t, buy("quota-request-002", 45))

@@ -11,9 +11,16 @@ import (
 
 var ErrQuota = errors.New("扩容包需填写 1 至 1048576 GB 容量及 1 至 99999999 积分，不可绑定用户组")
 
-func (s Store) publishQuota(ctx context.Context, p Plan) error {
+func validateQuota(p Plan) error {
 	if p.GroupID != 0 || p.Monthly != 0 || p.Yearly != 0 || p.Cents != 0 || p.GB < 1 || p.GB > 1048576 || p.Points < 1 || p.Points > 99999999 || strings.TrimSpace(p.Title) == "" {
 		return ErrQuota
+	}
+	return nil
+}
+
+func (s Store) publishQuota(ctx context.Context, p Plan) error {
+	if err := validateQuota(p); err != nil {
+		return err
 	}
 	return s.Txn(ctx, func(t Store) error {
 		id, e := t.insertID(ctx, "INSERT INTO disk_plans(title,gb,cents,instructions,active,created_ms) VALUES(?,?,0,?,1,?)", p.Title, p.GB, p.Instructions, time.Now().UnixMilli())
@@ -31,8 +38,8 @@ func (s Store) buyQuota(ctx context.Context, uid int, id int64, p Purchase, now 
 		}
 		var title, desc string
 		var gb, price int64
-		if e = t.One(ctx, "SELECT d.title,d.instructions,d.gb,q.points FROM disk_plans d JOIN opd_quota_plans q ON q.plan_id=d.id WHERE d.id=? AND d.active=1", []any{id}, &title, &desc, &gb, &price); e != nil || price != p.Price || gb < 1 || gb > 1048576 {
-			return ErrConflict
+		if e = t.One(ctx, "SELECT d.title,d.instructions,d.gb,q.points FROM disk_plans d JOIN opd_quota_plans q ON q.plan_id=d.id LEFT JOIN opd_plan_versions v ON v.plan_id=d.id WHERE d.id=? AND d.active=1 AND COALESCE(v.revision,0)=?", []any{id, p.Revision}, &title, &desc, &gb, &price); e != nil || price != p.Price || gb < 1 || gb > 1048576 {
+			return ErrPlanChanged
 		}
 		group, e := t.DB.Group.Get(ctx, gid)
 		if e != nil {

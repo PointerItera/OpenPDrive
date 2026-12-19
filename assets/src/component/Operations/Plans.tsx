@@ -1,4 +1,4 @@
-import { CheckRounded, ScheduleRounded } from "@mui/icons-material";
+import { CheckRounded, EditOutlined, ScheduleRounded } from "@mui/icons-material";
 import { useState, useEffect } from "react";
 import {
   Alert,
@@ -29,6 +29,7 @@ import { money } from "./Records";
 type Group = { id: number; name: string; capacity: number };
 type Plan = {
   id: number;
+  revision: number;
   title: string;
   gb: number;
   cents: number;
@@ -76,6 +77,9 @@ export function PlanPanel({
     [groups, setGroups] = useState<Group[]>();
   const [plan, setPlan] = useState<Plan>(),
     [period, setPeriod] = useState<"month" | "year">("month");
+  const [editing, setEditing] = useState<Plan>();
+  const editorOpen = create || !!editing;
+  const legacy = !!editing?.cents;
   const [pack, setPack] = useState(false);
   const [gb, setGb] = useState("");
   const [cost, setCost] = useState("");
@@ -97,23 +101,32 @@ export function PlanPanel({
       .catch(() => {
         if (alive) setFailed(true);
       });
-    if (create)
-      dispatch(send<Group[]>("/admin/plan-groups"))
-        .then((v) => {
-          if (alive) setGroups(v);
-        })
-        .catch(() => {
-          if (alive) setFailed(true);
-        });
     return () => {
       alive = false;
     };
-  }, [dispatch, personal, quota, create, revision]);
+  }, [dispatch, personal, quota, revision]);
+  useEffect(() => {
+    if (!editorOpen || pack) return;
+    let alive = true;
+    setGroups(undefined);
+    dispatch(send<Group[]>("/admin/plan-groups"))
+      .then((v) => {
+        if (alive) setGroups(v);
+      })
+      .catch(() => {
+        if (alive) setGroups([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [dispatch, editorOpen, pack, revision]);
+  const validCost = legacy ? /^\d{1,6}(\.\d{1,2})?$/.test(cost) && Number(cost) > 0 : validPrice(cost);
+  const groupAvailable = groups?.some((g) => String(g.id) === gid);
   const valid = !!(
     title.trim() &&
     (pack
-      ? gb && cost && validPrice(gb) && Number(gb) <= 1048576 && validPrice(cost)
-      : gid && validPrice(monthly) && validPrice(yearly) && (monthly || yearly))
+      ? gb && cost && validPrice(gb) && Number(gb) <= 1048576 && validCost
+      : groupAvailable && validPrice(monthly) && validPrice(yearly) && (monthly || yearly))
   );
   const active = member?.membership;
   const adminView = personal && GroupBS(SessionManager.currentLoginOrNull()?.user).enabled(GroupPermission.is_admin);
@@ -121,8 +134,27 @@ export function PlanPanel({
   const insufficient = !!(personal && (plan?.group_id || plan?.points) && member && price > member.balance);
   const reset = () => {
     setPlan(undefined);
+    setEditing(undefined);
     setPack(false);
+    setTitle("");
+    setGb("");
+    setCost("");
+    setGid("");
+    setMonthly("");
+    setYearly("");
+    setInstructions("");
     close?.();
+  };
+  const edit = (p: Plan) => {
+    setEditing(p);
+    setPack(p.gb > 0);
+    setTitle(p.title);
+    setGb(p.gb ? String(p.gb) : "");
+    setCost(p.cents ? (p.cents / 100).toFixed(2) : p.points ? String(p.points) : "");
+    setGid(p.group_id ? String(p.group_id) : "");
+    setMonthly(p.monthly ? String(p.monthly) : "");
+    setYearly(p.yearly ? String(p.yearly) : "");
+    setInstructions(p.instructions);
   };
   const choose = (p: Plan) => {
     setPlan(p);
@@ -131,31 +163,25 @@ export function PlanPanel({
       setKey(Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(""));
   };
   const submit = async () => {
-    if (busy) return;
+    if (busy || (editorOpen && !valid)) return;
     setBusy(true);
     try {
       let notice = "";
-      if (create) {
+      if (editorOpen) {
         await dispatch(
-          send("/admin/plans", {
-            method: "POST",
+          send(editing ? "/admin/plans/" + editing.id : "/admin/plans", {
+            method: editing ? "PUT" : "POST",
             data: {
+              revision: editing?.revision,
               title: title.trim(),
               ...(pack
-                ? { gb: Number(gb), points: Number(cost) }
+                ? { gb: Number(gb), ...(legacy ? { cents: Math.round(Number(cost) * 100) } : { points: Number(cost) }) }
                 : { group_id: Number(gid), monthly: Number(monthly), yearly: Number(yearly) }),
               instructions: instructions.trim(),
             },
           }),
         );
-        setTitle("");
-        setGb("");
-        setCost("");
-        setGid("");
-        setMonthly("");
-        setYearly("");
-        setInstructions("");
-        notice = "套餐已上架";
+        notice = editing ? "套餐已更新" : "套餐已上架";
       } else if (plan && !personal) {
         await dispatch(send("/admin/plans/" + plan.id, { method: "DELETE" }));
         notice = "套餐已下架";
@@ -166,6 +192,7 @@ export function PlanPanel({
             data: {
               cycle: plan.points ? "quota" : period,
               request_id: key,
+              revision: plan.revision,
               points: price,
               expected_expiry: member.membership.expires_ms,
             },
@@ -174,13 +201,14 @@ export function PlanPanel({
         notice = plan.points ? "已增加 " + plan.gb + " GB 存储空间" : "已支付 " + amount(price) + "，会员有效期已更新";
         void Promise.resolve(dispatch(updateSiteConfig())).catch(() => {});
       } else if (plan && !plan.group_id) {
-        await dispatch(send("/orders/" + plan.id, { method: "POST" }));
+        await dispatch(send("/orders/" + plan.id, { method: "POST", data: { revision: plan.revision } }));
         notice = "已下单，请从右上角头像菜单进入「我的订单」查看付款说明";
       } else return;
       enqueueSnackbar(notice, { variant: "success" });
       reset();
       refresh();
     } catch {
+      if (personal && plan) reset();
       refresh();
     } finally {
       setBusy(false);
@@ -235,7 +263,7 @@ export function PlanPanel({
         >
           {plans.length
             ? quota
-              ? "可在订单管理中上架或下架扩容包。"
+              ? "可在订单管理中编辑在售扩容包。"
               : "管理员可预览套餐，购买请使用普通账号。"
             : quota
               ? "暂无在售扩容包。新建套餐时选择存储配额。"
@@ -344,43 +372,55 @@ export function PlanPanel({
                   )}
                 </Stack>
               </Stack>
-              <Button
-                fullWidth
-                disableElevation
-                sx={{ borderRadius: "9px", minHeight: 38 }}
-                variant={personal ? "contained" : "text"}
-                disabled={blocked}
-                onClick={() => choose(p)}
-              >
-                {!personal
-                  ? "下架"
-                  : blocked
-                    ? "当前组不可购买"
-                    : renewing
-                      ? "立即续费"
-                      : p.group_id
-                        ? "立即购买"
-                        : "立即扩容"}
-              </Button>
+              {personal ? (
+                <Button
+                  fullWidth
+                  disableElevation
+                  sx={{ borderRadius: "9px", minHeight: 38 }}
+                  variant="contained"
+                  disabled={blocked}
+                  onClick={() => choose(p)}
+                >
+                  {blocked ? "当前组不可购买" : renewing ? "立即续费" : p.group_id ? "立即购买" : "立即扩容"}
+                </Button>
+              ) : (
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    variant="outlined"
+                    startIcon={<EditOutlined />}
+                    onClick={() => edit(p)}
+                    sx={{ flex: 1, borderRadius: "9px" }}
+                  >
+                    编辑
+                  </Button>
+                  <Button color="error" onClick={() => choose(p)}>
+                    下架
+                  </Button>
+                </Stack>
+              )}
             </Paper>
           );
         })}
       </Box>
-      <Dialog open={create || !!plan} fullWidth maxWidth="xs" onClose={() => !busy && reset()}>
-        <DialogTitle>{create ? "新建套餐" : personal ? "确认订单" : "下架套餐？"}</DialogTitle>
+      <Dialog open={editorOpen || !!plan} fullWidth maxWidth="xs" onClose={() => !busy && reset()}>
+        <DialogTitle>{editing ? "编辑套餐" : create ? "新建套餐" : personal ? "确认订单" : "下架套餐？"}</DialogTitle>
         <DialogContent dividers>
-          {create ? (
+          {editorOpen ? (
             <Stack spacing={2.5} sx={{ py: 1 }}>
-              <TextField
-                select
-                size="small"
-                label="套餐类型"
-                value={pack ? "quota" : "group"}
-                onChange={(e) => setPack(e.target.value === "quota")}
-              >
-                <MenuItem value="group">用户组会员</MenuItem>
-                <MenuItem value="quota">存储配额</MenuItem>
-              </TextField>
+              {editing ? (
+                <Alert severity="info">修改仅对新订单生效，已购权益和历史订单保留原有内容。</Alert>
+              ) : (
+                <TextField
+                  select
+                  size="small"
+                  label="套餐类型"
+                  value={pack ? "quota" : "group"}
+                  onChange={(e) => setPack(e.target.value === "quota")}
+                >
+                  <MenuItem value="group">用户组会员</MenuItem>
+                  <MenuItem value="quota">存储配额</MenuItem>
+                </TextField>
+              )}
               <TextField
                 label="套餐名称"
                 size="small"
@@ -401,10 +441,10 @@ export function PlanPanel({
                   />
                   <TextField
                     size="small"
-                    label="所需积分"
+                    label={legacy ? "线下价格（元）" : "所需积分"}
                     value={cost}
-                    inputProps={{ inputMode: "numeric", maxLength: 8 }}
-                    error={!validPrice(cost)}
+                    inputProps={{ inputMode: legacy ? "decimal" : "numeric", maxLength: legacy ? 9 : 8 }}
+                    error={!validCost}
                     onChange={(e) => setCost(e.target.value)}
                   />
                 </Stack>
@@ -414,7 +454,9 @@ export function PlanPanel({
                     select
                     size="small"
                     label="开通用户组"
-                    value={gid}
+                    value={groupAvailable ? gid : ""}
+                    error={!!gid && !!groups && !groupAvailable}
+                    helperText={!!gid && !!groups && !groupAvailable ? "原用户组已不可售，请重新选择" : undefined}
                     onChange={(e) => setGid(e.target.value)}
                     disabled={!groups?.length}
                   >
@@ -475,9 +517,11 @@ export function PlanPanel({
                 onChange={(e) => setInstructions(e.target.value)}
                 inputProps={{ maxLength: 800 }}
                 helperText={
-                  pack
-                    ? "一次付费，容量长期叠加，不改变用户组。"
-                    : "容量与权限跟随所选用户组，付款后立即生效。每行填写一项权益。"
+                  legacy
+                    ? "保留原有线下付款方式。"
+                    : pack
+                      ? "一次付费，容量长期叠加，不改变用户组。"
+                      : "容量与权限跟随所选用户组，付款后立即生效。每行填写一项权益。"
                 }
               />
             </Stack>
@@ -560,17 +604,19 @@ export function PlanPanel({
           ) : (
             <Button
               variant="contained"
-              disabled={busy || (create && !valid)}
+              disabled={busy || (editorOpen && !valid)}
               onClick={submit}
-              color={!create && !personal ? "error" : "primary"}
+              color={!editorOpen && !personal ? "error" : "primary"}
             >
-              {create
-                ? "上架套餐"
-                : !personal
-                  ? "确认下架"
-                  : plan?.group_id || plan?.points
-                    ? "支付 " + amount(price)
-                    : "提交订单"}
+              {editing
+                ? "保存修改"
+                : create
+                  ? "上架套餐"
+                  : !personal
+                    ? "确认下架"
+                    : plan?.group_id || plan?.points
+                      ? "支付 " + amount(price)
+                      : "提交订单"}
             </Button>
           )}
         </DialogActions>

@@ -45,6 +45,7 @@ var audited = map[string][2]string{
 	"POST /share/report/:id":          {"report", "提交举报"},
 	"POST /admin/reports/:id":         {"report", "审核举报"},
 	"POST /admin/plans":               {"order", "上架套餐"},
+	"PUT /admin/plans/:id":            {"order", "编辑套餐"},
 	"DELETE /admin/plans/:id":         {"order", "下架套餐"},
 	"POST /plans/:id/redeem":          {"order", "积分购买用户组"},
 	"POST /orders/:id":                {"order", "提交订单"},
@@ -106,7 +107,7 @@ func AuditOperations(c *gin.Context) {
 	if len(target) > 100 {
 		target = ""
 	}
-	if route == "POST /orders/:id" || route == "DELETE /admin/plans/:id" {
+	if route == "POST /orders/:id" || route == "DELETE /admin/plans/:id" || route == "PUT /admin/plans/:id" {
 		target = "套餐 " + target
 	}
 	if route == "POST /admin/orders/:id" || route == "DELETE /orders/:id" {

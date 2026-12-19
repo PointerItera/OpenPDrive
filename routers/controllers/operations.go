@@ -23,7 +23,7 @@ func opsStore(c *gin.Context) operations.Store {
 }
 func opsResult(c *gin.Context, data any, err error) {
 	switch {
-	case errors.Is(err, operations.ErrQuota), errors.Is(err, operations.ErrGroup), errors.Is(err, operations.ErrPeriod), errors.Is(err, operations.ErrCurrent), errors.Is(err, operations.ErrFunds), errors.Is(err, operations.ErrRefund):
+	case errors.Is(err, operations.ErrPlanChanged), errors.Is(err, operations.ErrQuota), errors.Is(err, operations.ErrGroup), errors.Is(err, operations.ErrPeriod), errors.Is(err, operations.ErrCurrent), errors.Is(err, operations.ErrFunds), errors.Is(err, operations.ErrRefund):
 		c.JSON(200, serializer.ParamErr(c, err.Error(), nil))
 	case errors.Is(err, operations.ErrConflict):
 		c.JSON(200, serializer.ErrWithDetails(c, 409, "记录已处理、重复提交或已失效，请刷新后重试。", nil))
@@ -141,18 +141,25 @@ func RedeemPlan(c *gin.Context) {
 	e := opsStore(c).Purchase(c, inventory.UserFromContext(c).ID, dependency.FromContext(c).SettingProvider().DefaultGroup(c), id, input, time.Now().UnixMilli())
 	opsResult(c, nil, e)
 }
-func AddPlan(c *gin.Context) {
+func SavePlan(c *gin.Context) {
 	var p operations.Plan
 	if !opsInput(c, &p) {
 		return
 	}
 	p.Title = strings.TrimSpace(p.Title)
 	p.Instructions = strings.TrimSpace(p.Instructions)
-	if !opsText(p.Title, 80) || (p.Instructions != "" && !opsText(p.Instructions, 800)) || (p.GB == 0 && p.Points == 0 && (p.GroupID <= 3 || (p.Monthly <= 0 && p.Yearly <= 0))) {
+	if !opsText(p.Title, 80) || (p.Instructions != "" && !opsText(p.Instructions, 800)) {
 		c.JSON(200, serializer.ParamErr(c, "请检查套餐名称、价格和权益说明", nil))
 		return
 	}
-	opsResult(c, nil, opsStore(c).Publish(c, p, dependency.FromContext(c).SettingProvider().DefaultGroup(c)))
+	def := dependency.FromContext(c).SettingProvider().DefaultGroup(c)
+	if c.Request.Method == http.MethodPut {
+		if id, ok := opsID(c); ok {
+			opsResult(c, nil, opsStore(c).EditPlan(c, id, p, def))
+		}
+		return
+	}
+	opsResult(c, nil, opsStore(c).Publish(c, p, def))
 }
 func RetirePlan(c *gin.Context) {
 	if id, ok := opsID(c); ok {
@@ -161,7 +168,13 @@ func RetirePlan(c *gin.Context) {
 }
 func PlaceOrder(c *gin.Context) {
 	if id, ok := opsID(c); ok {
-		opsResult(c, nil, opsStore(c).Order(c, inventory.UserFromContext(c).ID, id))
+		var input struct {
+			Revision int64 `json:"revision"`
+		}
+		if c.Request.ContentLength != 0 && !opsInput(c, &input) {
+			return
+		}
+		opsResult(c, nil, opsStore(c).Order(c, inventory.UserFromContext(c).ID, id, input.Revision))
 	}
 }
 func ChangeOrder(admin bool) gin.HandlerFunc {
