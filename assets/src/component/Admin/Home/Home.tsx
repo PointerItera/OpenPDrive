@@ -307,7 +307,7 @@ const Home = () => {
                 <Box component={"img"} sx={{ width: 52 }} alt="OpenPDrive" src={"/static/img/logo192.png"} />
                 <Box sx={{ ml: 2 }}>
                   <Typography variant={"h5"} fontWeight={600}>
-                    OpenPDrive-1.2.0
+                    OpenPDrive-1.3.0
                   </Typography>
                   <Typography variant={"subtitle2"} color={"text.secondary"}>
                     （Powered by Cloudreve）

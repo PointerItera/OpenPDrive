@@ -1,6 +1,6 @@
-# OpenPDrive 1.2.0
+# OpenPDrive 1.3.0
 
-OpenPDrive 是指针迭代基于 Cloudreve 社区版 4.20.0 二次开发的自托管网盘。它提供匿名文件收集、多人协作、Markdown 公告、积分与爱发电充值、月付和年付用户组套餐、AI 资料问答和智能整理。前后端源码都在这个仓库，克隆后即可构建。
+OpenPDrive 是指针迭代基于 Cloudreve 社区版 4.20.0 二次开发的自托管网盘。它提供匿名文件收集、多人协作、Markdown 公告、分享审核、直链流量包、积分与在线支付、按月或按年购买的用户组套餐、存储扩容、AI 资料问答和智能整理。前后端源码都在这个仓库，克隆后即可构建。
 
 [项目主页](https://www.ctspace.xyz) · [使用说明](OpenPDrive.md) · [项目公告](ANNOUNCEMENTS.md) · [反馈问题](https://github.com/PointerItera/OpenPDrive/issues)
 

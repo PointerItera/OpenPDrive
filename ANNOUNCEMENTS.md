@@ -1,3 +1,11 @@
+### OpenPDrive 1.3.0 · 分享审核与直链流量商店
+
+管理员可在「OpenPDrive 控制台 → 分享与直链」审核文件、撤回结论、设置直链流量包。文件版本或目录内容变更后需要重新审核。审核和计费默认关闭，建议先处理存量分享。
+
+用户可在商店用积分或人民币购买直链流量，也可单独扩容。新增 SpeedOnline V1 在线支付、积分兑换码和在售套餐编辑。
+
+[下载 1.3.0](https://github.com/PointerItera/OpenPDrive/releases/tag/v1.3.0) · [使用说明](https://github.com/PointerItera/OpenPDrive/blob/v1.3.0/OpenPDrive.md)
+
 ### OpenPDrive 1.2.0 · AI 备用线路与悬浮助手
 
 管理员现在可设置最多 5 条备用线路。问答和智能整理会在主线路不可用时自动切换，只按成功结果结算一次积分。启用悬浮窗后，用户可以在文件页提问、引用网盘资料，也可以在个人偏好里更换头像或隐藏入口。
