@@ -50,14 +50,14 @@ const time = (v: number) => new Date(v).toLocaleString("zh-CN", { hour12: false 
 const validPrice = (v: string) => !v || /^[1-9]\d{0,7}$/.test(v);
 export function PlanPanel({
   personal,
-  create,
+  create = false,
   close,
   refresh,
   revision,
 }: {
   personal: boolean;
-  create: boolean;
-  close: () => void;
+  create?: boolean;
+  close?: () => void;
   refresh: () => void;
   revision: number;
 }) {
@@ -112,7 +112,7 @@ export function PlanPanel({
   const insufficient = !!(personal && plan?.group_id && member && price > member.balance);
   const reset = () => {
     setPlan(undefined);
-    close();
+    close?.();
   };
   const choose = (p: Plan) => {
     setPlan(p);
@@ -158,7 +158,7 @@ export function PlanPanel({
         void Promise.resolve(dispatch(updateSiteConfig())).catch(() => {});
       } else if (plan && !plan.group_id) {
         await dispatch(send("/orders/" + plan.id, { method: "POST" }));
-        notice = "已下单，请按订单说明线下付款";
+        notice = "已下单，请从右上角头像菜单进入「我的订单」查看付款说明";
       } else return;
       enqueueSnackbar(notice, { variant: "success" });
       reset();
@@ -211,9 +211,7 @@ export function PlanPanel({
       )}
       {!adminView && plans?.length === 0 && (
         <Alert severity="info">
-          {personal
-            ? "暂无在售套餐，可在下方查看历史订单。"
-            : "选择会员用户组并设置月付或年付积分，用户即可用余额购买。"}
+          {personal ? "暂无在售套餐。" : "选择会员用户组并设置月付或年付积分，用户即可用余额购买。"}
         </Alert>
       )}
       <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,280px),1fr))" }}>

@@ -360,6 +360,7 @@ export interface ListUserResponse {
 
 export interface UpsertUserService {
   user: User;
+  credit_change?: { expected: number; target: number; only: boolean; request: string };
   password?: string;
   two_fa?: string;
 }

@@ -2,12 +2,14 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"strconv"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/user"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
@@ -114,8 +116,14 @@ func (service *SingleUserService) Get(c *gin.Context) (*GetUserResponse, error) 
 		return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to get user capacity", err)
 	}
 
+	store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+	credit, err := store.Balance(ctx, user.ID)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeDBError, "无法读取用户积分", err)
+	}
 	return &GetUserResponse{
 		User:         user,
+		Credit:       &credit,
 		HashID:       hashid.EncodeUserID(hasher, user.ID),
 		TwoFAEnabled: user.TwoFactorSecret != "",
 		Capacity:     capacity,
@@ -138,11 +146,18 @@ func (service *SingleUserService) CalibrateStorage(c *gin.Context) (*GetUserResp
 
 type (
 	UpsertUserService struct {
-		User     *ent.User `json:"user" binding:"required"`
-		Password string    `json:"password" binding:"omitempty,min=6,max=128"`
-		TwoFA    string    `json:"two_fa"`
+		CreditChange *UserCreditChange `json:"credit_change"`
+		User         *ent.User         `json:"user" binding:"required"`
+		Password     string            `json:"password" binding:"omitempty,min=6,max=128"`
+		TwoFA        string            `json:"two_fa"`
 	}
 	UpsertUserParamCtx struct{}
+	UserCreditChange   struct {
+		Expected *int64 `json:"expected" binding:"required,min=0"`
+		Target   *int64 `json:"target" binding:"required,min=0"`
+		Only     bool   `json:"only"`
+		Request  string `json:"request" binding:"required,len=32,hexadecimal"`
+	}
 )
 
 type adminUserEmailValidation struct {
@@ -184,12 +199,33 @@ func (s *UpsertUserService) Update(c *gin.Context) (*GetUserResponse, error) {
 
 	}
 
-	newUser, err := userClient.Upsert(ctx, s.User, s.Password, s.TwoFA)
+	if change := s.CreditChange; change != nil {
+		if s.User.ID <= 0 || strconv.Itoa(s.User.ID) != c.Param("id") || change.Expected == nil || change.Target == nil {
+			return nil, serializer.NewError(serializer.CodeParamErr, "请检查用户和积分", nil)
+		}
+		store := operations.Store{DB: dep.DBClient(), Dialect: dep.ConfigProvider().Database().Type}
+		err = store.Txn(ctx, func(tx operations.Store) error {
+			if !change.Only {
+				if _, err := inventory.NewUserClient(tx.DB).Upsert(ctx, s.User, s.Password, s.TwoFA); err != nil {
+					return err
+				}
+			}
+			return tx.SetBalanceTx(ctx, existing.ID, inventory.UserIDFromContext(c), change.Request, *change.Expected, *change.Target)
+		})
+		if errors.Is(err, operations.ErrConflict) {
+			return nil, serializer.NewError(serializer.CodeParamErr, "积分已变化，请重新打开用户详情核对余额后再保存", nil)
+		}
+		if errors.Is(err, operations.ErrBalanceChange) {
+			return nil, serializer.NewError(serializer.CodeParamErr, err.Error(), nil)
+		}
+	} else {
+		_, err = userClient.Upsert(ctx, s.User, s.Password, s.TwoFA)
+	}
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to update user", err)
 	}
 
-	service := &SingleUserService{ID: newUser.ID}
+	service := &SingleUserService{ID: existing.ID}
 	return service.Get(c)
 }
 

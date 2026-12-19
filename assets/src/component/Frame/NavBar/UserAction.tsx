@@ -1,3 +1,4 @@
+import ReceiptLongOutlined from "@mui/icons-material/ReceiptLongOutlined";
 import {
   Box,
   Divider,
@@ -69,6 +70,11 @@ const UserPopover = ({ open, onClose, ...rest }: PopoverProps) => {
     onClose && onClose({}, "backdropClick");
   }, [user?.id]);
 
+  const openMyOrders = () => {
+    navigate("/settings?tab=orders");
+    onClose?.({}, "backdropClick");
+  };
+
   const openDashboard = useCallback(() => {
     navigate(`/admin/home`);
     onClose && onClose({}, "backdropClick");
@@ -135,6 +141,12 @@ const UserPopover = ({ open, onClose, ...rest }: PopoverProps) => {
             <HomeOutlined fontSize={"small"} />
           </ListItemIcon>
           <ListItemText>{t("navbar.myProfile")}</ListItemText>
+        </SquareMenuItem>
+        <SquareMenuItem onClick={openMyOrders}>
+          <ListItemIcon>
+            <ReceiptLongOutlined fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>我的订单</ListItemText>
         </SquareMenuItem>
         <SquareMenuItem onClick={signOut}>
           <ListItemIcon>

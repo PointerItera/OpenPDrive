@@ -37,7 +37,7 @@ const UserForm = ({ reload, setLoading }: { reload: () => void; setLoading: (loa
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const { t } = useTranslation("dashboard");
-  const { formRef, values, setUser } = useContext(UserDialogContext);
+  const { formRef, values, setUser, originalCredit } = useContext(UserDialogContext);
   const [proOpen, setProOpen] = useState(false);
 
   const removeAvatar = useCallback(() => {
@@ -183,18 +183,31 @@ const UserForm = ({ reload, setLoading }: { reload: () => void; setLoading: (loa
             <SettingForm title={t("user.group")} noContainer lgWidth={6}>
               <GroupSelectionInput value={values.group_users?.toString() ?? ""} onChange={onGroupChange} fullWidth />
             </SettingForm>
-            <SettingForm title={t("application:vas.points")} noContainer lgWidth={6} pro>
+            <SettingForm title={t("application:vas.points")} noContainer lgWidth={6}>
               <DenseFilledTextField
                 slotProps={{
                   htmlInput: {
+                    "aria-label": t("application:vas.points"),
                     type: "number",
                     min: 0,
-                    readOnly: true,
+                    step: 1,
                   },
                 }}
                 fullWidth
-                value={0}
+                required
+                disabled={originalCredit === undefined}
+                value={values.credit ?? ""}
+                onChange={(e) => {
+                  const credit = e.target.value === "" ? undefined : Number(e.target.value);
+                  setUser((prev) => ({ ...prev, credit }));
+                }}
               />
+              {originalCredit !== undefined && values.credit !== undefined && values.credit !== originalCredit && (
+                <NoMarginHelperText>
+                  原余额 {originalCredit.toLocaleString()}，本次{values.credit > originalCredit ? "增加" : "扣除"}
+                  {Math.abs(values.credit - originalCredit).toLocaleString()} 积分
+                </NoMarginHelperText>
+              )}
             </SettingForm>
             <SettingForm title={t("user.password")} noContainer lgWidth={6}>
               <DenseFilledTextField

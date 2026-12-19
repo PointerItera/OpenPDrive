@@ -80,10 +80,18 @@ type Entry struct {
 	UID          int
 }
 
-func (s Store) Wallet(ctx context.Context, uid int) (int64, []Entry, error) {
+func (s Store) Balance(ctx context.Context, uid int) (int64, error) {
 	var b int64
 	e := s.One(ctx, "SELECT balance FROM opd_wallet WHERE uid=?", []any{uid}, &b)
-	if e != nil && e != sql.ErrNoRows {
+	if errors.Is(e, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return b, e
+}
+
+func (s Store) Wallet(ctx context.Context, uid int) (int64, []Entry, error) {
+	b, e := s.Balance(ctx, uid)
+	if e != nil {
 		return 0, nil, e
 	}
 	q := "SELECT uid,ref,delta,details,created_ms,held FROM opd_ledger"
@@ -110,6 +118,10 @@ func (s Store) Wallet(ctx context.Context, uid int) (int64, []Entry, error) {
 
 // All balance mutations are committed with the corresponding unique ledger reference.
 func (s Store) post(ctx context.Context, uid int, ref, detail string, delta int64, held int) error {
+	return s.postChecked(ctx, uid, ref, detail, delta, held, nil)
+}
+
+func (s Store) postChecked(ctx context.Context, uid int, ref, detail string, delta int64, held int, expected *int64) error {
 	if uid <= 0 || delta == 0 || strings.TrimSpace(ref) == "" {
 		return ErrConflict
 	}
@@ -123,12 +135,29 @@ func (s Store) post(ctx context.Context, uid int, ref, detail string, delta int6
 	if e := s.exec(ctx, "INSERT INTO opd_ledger(uid,ref,delta,details,created_ms,held) VALUES(?,?,?,?,?,?)", uid, ref, delta, detail, time.Now().UnixMilli(), held); e != nil {
 		return e
 	}
+	if expected != nil {
+		return s.exec(ctx, "UPDATE opd_wallet SET balance=balance+? WHERE uid=? AND balance=?", delta, uid, *expected)
+	}
 	e := s.exec(ctx, "UPDATE opd_wallet SET balance=balance+? WHERE uid=? AND balance>=?", delta, uid, -delta)
 	if errors.Is(e, ErrConflict) {
 		return ErrFunds
 	}
 	return e
 }
+
+var ErrBalanceChange = errors.New("积分须为非负整数，单次最多调整 1000 万积分")
+
+// SetBalanceTx must run inside Store.Txn so the ledger and any profile edits roll back together.
+func (s Store) SetBalanceTx(ctx context.Context, uid, actor int, request string, expected, target int64) error {
+	if actor <= 0 || request == "" || len(request) > 60 || expected < 0 || target < 0 || target == expected ||
+		target-expected > 10000000 || expected-target > 10000000 {
+		return ErrBalanceChange
+	}
+	ref := fmt.Sprintf("admin/%d/%s", actor, request)
+	detail := fmt.Sprintf("管理员 #%d · 用户详情调整积分", actor)
+	return s.postChecked(ctx, uid, ref, detail, target-expected, 0, &expected)
+}
+
 func (s Store) Credit(ctx context.Context, uid int, ref, detail string, delta int64, hold bool) error {
 	return s.Txn(ctx, func(t Store) error {
 		h := 0

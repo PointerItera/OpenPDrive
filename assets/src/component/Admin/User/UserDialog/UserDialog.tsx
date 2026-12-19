@@ -1,4 +1,5 @@
 import { Box, Button, Collapse, DialogActions, DialogContent } from "@mui/material";
+import { enqueueSnackbar } from "notistack";
 import * as React from "react";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +21,7 @@ export interface UserDialogProps {
 
 export interface UserDialogContextProps {
   values: User;
+  originalCredit?: number;
   setUser: (f: (p: User) => User) => void;
   formRef?: React.RefObject<HTMLFormElement>;
 }
@@ -72,14 +74,15 @@ const UserDialog = ({ open, onClose, userID, onUpdated }: UserDialogProps) => {
   }, [userID]);
 
   useEffect(() => {
-    loadUser();
-  }, [userID]);
+    if (open) loadUser();
+  }, [open, loadUser]);
 
   const revert = () => {
     setModifiedValues(values);
   };
 
   const submit = () => {
+    if (submitting || loading || userID !== values.id) return;
     if (formRef.current) {
       if (!formRef.current.checkValidity()) {
         formRef.current.reportValidity();
@@ -90,6 +93,28 @@ const UserDialog = ({ open, onClose, userID, onUpdated }: UserDialogProps) => {
     const args: UpsertUserService = {
       user: { ...modifiedValues },
     };
+
+    if (values.credit !== undefined && modifiedValues.credit !== values.credit) {
+      const target = modifiedValues.credit;
+      if (
+        target === undefined ||
+        !Number.isSafeInteger(target) ||
+        target < 0 ||
+        Math.abs(target - values.credit) > 10000000
+      ) {
+        enqueueSnackbar("积分须为非负整数，单次最多调整 1000 万积分", { variant: "error" });
+        return;
+      }
+      args.credit_change = {
+        expected: values.credit,
+        target,
+        only: JSON.stringify({ ...modifiedValues, credit: values.credit }) === JSON.stringify(values),
+        request: Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(
+          "",
+        ),
+      };
+    }
+    delete args.user.credit;
 
     if (!args.user.two_fa_enabled) {
       args.two_fa = "clear";
@@ -104,6 +129,7 @@ const UserDialog = ({ open, onClose, userID, onUpdated }: UserDialogProps) => {
       .then((res) => {
         setValues(res);
         setModifiedValues(res);
+        if (args.credit_change) enqueueSnackbar("积分已更新", { variant: "success" });
         onUpdated?.(res);
       })
       .finally(() => {
@@ -115,6 +141,7 @@ const UserDialog = ({ open, onClose, userID, onUpdated }: UserDialogProps) => {
     <UserDialogContext.Provider
       value={{
         values: modifiedValues,
+        originalCredit: values.credit,
         setUser: setModifiedValues,
         formRef,
       }}

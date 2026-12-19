@@ -8,6 +8,29 @@ import (
 	"time"
 )
 
+func TestAdminBalanceChange(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	change := func(id string, before, after int64) error {
+		return s.Txn(ctx, func(tx Store) error {
+			return tx.SetBalanceTx(ctx, 2, 1, id, before, after)
+		})
+	}
+	require.NoError(t, change("first", 0, 500))
+	require.Error(t, change("first", 500, 1000))
+	require.NoError(t, s.Credit(ctx, 2, "purchase", "购买套餐", -100, false))
+	require.ErrorIs(t, change("stale", 500, 300), ErrConflict)
+	require.ErrorIs(t, change("negative", 400, -1), ErrBalanceChange)
+	require.ErrorIs(t, change("limit", 400, 10000401), ErrBalanceChange)
+	require.NoError(t, change("zero", 400, 0))
+	balance, entries, err := s.Wallet(ctx, 2)
+	require.NoError(t, err)
+	require.Zero(t, balance)
+	require.Len(t, entries, 3)
+	require.Equal(t, int64(-400), entries[0].Delta)
+	require.Contains(t, entries[0].Details, "管理员 #1")
+}
+
 func TestChargeAndConcurrentSettlement(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

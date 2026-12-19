@@ -65,6 +65,7 @@ type ListUserResponse struct {
 
 type GetUserResponse struct {
 	*ent.User
+	Credit       *int64       `json:"credit,omitempty"`
 	HashID       string       `json:"hash_id,omitempty"`
 	TwoFAEnabled bool         `json:"two_fa_enabled,omitempty"`
 	Capacity     *fs.Capacity `json:"capacity,omitempty"`

@@ -366,9 +366,6 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
       window.clearTimeout(timer);
     };
   }, [dispatch, kind, personal, query, state, category, page, range, revision]);
-  useEffect(() => {
-    if (personal && kind === "orders") dispatch(updateUserCapacity(0));
-  }, [dispatch, kind, personal, revision]);
   const titles =
     kind === "orders"
       ? ["订单号", "套餐", "实付"]
@@ -385,7 +382,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
   const body = (
     <>
       {!personal && <PageHeader title={heading} secondaryAction={add} onRefresh={refresh} loading={busy} />}
-      {kind === "orders" && (
+      {kind === "orders" && !personal && (
         <PlanPanel
           revision={revision}
           personal={personal}
@@ -606,14 +603,22 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
     </PageContainer>
   );
 }
-export const Membership = () => (
-  <PageContainer>
-    <PageTitle title="会员套餐" />
-    <Container maxWidth="md" sx={{ pb: 5 }}>
-      <Records kind="orders" personal />
-    </Container>
-  </PageContainer>
-);
+export const Membership = () => {
+  const dispatch = useAppDispatch();
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    dispatch(updateUserCapacity(0));
+  }, [dispatch, revision]);
+
+  return (
+    <PageContainer>
+      <PageTitle title="会员套餐" />
+      <Container maxWidth="md" sx={{ pb: 5 }}>
+        <PlanPanel personal revision={revision} refresh={() => setRevision((n) => n + 1)} />
+      </Container>
+    </PageContainer>
+  );
+};
 
 export const Orders = () => <Records kind="orders" />;
 export const Events = () => <Records kind="events" />;
