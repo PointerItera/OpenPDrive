@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/email"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
@@ -200,6 +201,11 @@ func (s *GetSettingService) GetSetting(c *gin.Context) (map[string]string, error
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get settings", err)
 	}
 
+	for _, k := range s.Keys {
+		if _, ok := res[k]; !ok && email.IsNoticeSetting(k) {
+			res[k] = inventory.DefaultSettings[k]
+		}
+	}
 	return res, nil
 }
 
@@ -295,6 +301,13 @@ func validateAppLinks(values map[string]string) error {
 }
 
 func (s *SetSettingService) SetSetting(c *gin.Context) (map[string]string, error) {
+	for k, v := range s.Settings {
+		if email.IsNoticeSetting(k) {
+			if err := email.ValidateNotice(k, v); err != nil {
+				return nil, serializer.NewError(serializer.CodeParamErr, "请检查邮件模板的标题、内容和变量", err)
+			}
+		}
+	}
 	if err := validateAppLinks(s.Settings); err != nil {
 		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid app link", err)
 	}

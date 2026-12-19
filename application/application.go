@@ -92,6 +92,7 @@ func (s *server) Start() error {
 			}
 		}
 		expire()
+		go s.deliverNotices(ctx, store)
 		go func() {
 			ticker := time.NewTicker(30 * time.Second)
 			defer ticker.Stop()

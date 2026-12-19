@@ -65,6 +65,10 @@ func (s Store) Migrate(ctx context.Context) error {
 		}
 	}
 	for _, ddl := range []string{
+		"CREATE TABLE IF NOT EXISTS opd_quota_plans(plan_id BIGINT PRIMARY KEY,points BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_quota_orders(order_id BIGINT PRIMARY KEY,points BIGINT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS opd_mail_outbox(ref VARCHAR(160) PRIMARY KEY,uid BIGINT NOT NULL,kind VARCHAR(16) NOT NULL,product VARCHAR(180) NOT NULL,amount VARCHAR(64) NOT NULL,due BIGINT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)",
+		"CREATE TABLE IF NOT EXISTS opd_quota_alerts(uid BIGINT PRIMARY KEY,sent_ms BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_group_plans(plan_id BIGINT PRIMARY KEY,gid BIGINT NOT NULL,monthly BIGINT NOT NULL,yearly BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_group_orders(order_id BIGINT PRIMARY KEY,gid BIGINT NOT NULL,group_name TEXT NOT NULL,cycle VARCHAR(8) NOT NULL,points BIGINT NOT NULL,starts_ms BIGINT NOT NULL,ends_ms BIGINT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS opd_memberships(uid BIGINT PRIMARY KEY,gid BIGINT NOT NULL,prior_gid BIGINT NOT NULL,ends_ms BIGINT NOT NULL)",
@@ -92,6 +96,7 @@ func (s Store) exec(ctx context.Context, q string, args ...any) error {
 }
 
 type Plan struct {
+	Points       int64  `json:"points"`
 	GroupID      int    `json:"group_id"`
 	GroupName    string `json:"group_name"`
 	Capacity     int64  `json:"capacity"`
@@ -105,7 +110,7 @@ type Plan struct {
 }
 
 func (s Store) Plans(ctx context.Context) ([]Plan, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT p.id,p.title,p.gb,p.cents,p.instructions,COALESCE(g.gid,0),COALESCE(g.monthly,0),COALESCE(g.yearly,0) FROM disk_plans p LEFT JOIN opd_group_plans g ON g.plan_id=p.id WHERE p.active=1 ORDER BY p.id DESC")
+	rows, err := s.DB.QueryContext(ctx, "SELECT p.id,p.title,p.gb,p.cents,p.instructions,COALESCE(g.gid,0),COALESCE(g.monthly,0),COALESCE(g.yearly,0),COALESCE(q.points,0) FROM disk_plans p LEFT JOIN opd_quota_plans q ON q.plan_id=p.id LEFT JOIN opd_group_plans g ON g.plan_id=p.id WHERE p.active=1 ORDER BY p.id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +118,7 @@ func (s Store) Plans(ctx context.Context) ([]Plan, error) {
 	plans := []Plan{}
 	for rows.Next() {
 		var p Plan
-		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions, &p.GroupID, &p.Monthly, &p.Yearly); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.GB, &p.Cents, &p.Instructions, &p.GroupID, &p.Monthly, &p.Yearly, &p.Points); err != nil {
 			return nil, err
 		}
 		plans = append(plans, p)
@@ -155,12 +160,31 @@ func (s Store) ChangeOrder(ctx context.Context, actor int, id int64, state strin
 	}
 	if state == "refunded" {
 		var count int
+		if err := s.One(ctx, "SELECT COUNT(*) FROM opd_quota_orders WHERE order_id=?", []any{id}, &count); err != nil {
+			return err
+		}
+		if count > 0 {
+			return s.refundQuota(ctx, actor, id)
+		}
 		if err := s.One(ctx, "SELECT COUNT(*) FROM opd_group_orders WHERE order_id=?", []any{id}, &count); err != nil {
 			return err
 		}
 		if count > 0 {
 			return s.refundGroup(ctx, actor, id, 2, time.Now().UnixMilli())
 		}
+	}
+	if state == "paid" {
+		return s.Txn(ctx, func(t Store) error {
+			if e := t.exec(ctx, q, args...); e != nil {
+				return e
+			}
+			var buyer, cents int
+			var title string
+			if e := t.One(ctx, "SELECT buyer,title,cents FROM disk_orders WHERE id=?", []any{id}, &buyer, &title, &cents); e != nil {
+				return e
+			}
+			return t.receipt(ctx, buyer, fmt.Sprint(id), title, fmt.Sprintf("¥%d.%02d", cents/100, cents%100))
+		})
 	}
 	return s.exec(ctx, q, args...)
 }
@@ -264,7 +288,7 @@ func (s Store) List(ctx context.Context, kind string, f Filter) (Page, error) {
 	var cols, from, actor, state, search string
 	switch kind {
 	case "orders":
-		cols = "r.id,r.title,r.gb,r.cents,r.instructions,r.state,r.created_ms,r.changed_ms,r.operator_id,m.group_name,m.cycle,m.points,m.starts_ms,m.ends_ms"
+		cols = "r.id,r.title,r.gb,r.cents,r.instructions,r.state,r.created_ms,r.changed_ms,r.operator_id,m.group_name,m.cycle,COALESCE(m.points,q.points) AS points,m.starts_ms,m.ends_ms"
 		from = "disk_orders"
 		actor = "buyer"
 		state = "state"
@@ -286,7 +310,7 @@ func (s Store) List(ctx context.Context, kind string, f Filter) (Page, error) {
 	}
 	base := " FROM " + from + " r LEFT JOIN users u ON u.id=r." + actor
 	if kind == "orders" {
-		base += " LEFT JOIN opd_group_orders m ON m.order_id=r.id"
+		base += " LEFT JOIN opd_group_orders m ON m.order_id=r.id LEFT JOIN opd_quota_orders q ON q.order_id=r.id"
 	}
 	base += " WHERE 1=1"
 	args := []any{}

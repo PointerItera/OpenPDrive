@@ -281,6 +281,7 @@ export const CloudNavigation = () => (
     <SideNavItemComponent
       item={{ label: "会员套餐", icon: [WorkspacePremium, WorkspacePremiumOutlined], path: "/membership" }}
     />
+    <SideNavItemComponent item={{ label: "存储配额", icon: [Storage, StorageOutlined], path: "/quota" }} />
   </Box>
 );
 

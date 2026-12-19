@@ -149,7 +149,7 @@ function Detail({
   const [busy, setBusy] = useState(false);
   const actions: Record<string, string> = {
     paid: "确认收款",
-    refunded: r.cycle ? "退回积分" : "登记退款",
+    refunded: r.points ? "退回积分" : "登记退款",
     cancelled: "取消订单",
     dismissed: "驳回举报",
     resolved: "标记已处理",
@@ -157,9 +157,12 @@ function Detail({
   };
   const descriptions: Record<string, string> = {
     paid: "请先核实线下款项已到账。确认后立即增加该用户的存储额度。",
-    refunded: r.cycle
-      ? "将全额退回本单积分，并撤销本次会员期限。仅支持从最新有效订单开始退款。"
-      : "请先完成线下退款。确认后收回此订单增加的容量，用户已有文件会保留。",
+    refunded:
+      r.points && !r.cycle
+        ? "退回本单积分并收回对应的额外容量，保留用户已有文件。"
+        : r.cycle
+          ? "将全额退回本单积分，并撤销本次会员期限。仅支持从最新有效订单开始退款。"
+          : "请先完成线下退款。确认后收回此订单增加的容量，用户已有文件会保留。",
     cancelled: "取消后，此订单无法再确认收款。",
     dismissed: "举报人可以看到驳回原因，分享链接保持可用。",
     resolved: "举报人可以看到处理结果，分享链接保持可用。",
@@ -215,8 +218,8 @@ function Detail({
             ) : (
               <>
                 {detailLine("套餐", r.title + " · " + r.gb + " GB")}
-                {detailLine("订单金额", money(r.cents))}
-                {detailLine("付款说明", r.instructions)}
+                {r.points ? detailLine("支付积分", r.points.toLocaleString()) : detailLine("订单金额", money(r.cents))}
+                {r.instructions && detailLine(r.points ? "权益说明" : "付款说明", r.instructions)}
               </>
             )}
             {r.state === "pending" && personal && (
@@ -524,7 +527,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
                               {r.cycle ? r.group_name + " · " + (r.cycle === "month" ? "月付" : "年付") : r.gb + " GB"}
                             </Typography>
                           </TableCell>
-                          <TableCell>{r.cycle ? r.points?.toLocaleString() + " 积分" : money(r.cents)}</TableCell>
+                          <TableCell>{r.points ? r.points.toLocaleString() + " 积分" : money(r.cents)}</TableCell>
                         </>
                       ) : kind === "reports" ? (
                         <>
@@ -603,7 +606,7 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
     </PageContainer>
   );
 }
-export const Membership = () => {
+export const Membership = ({ quota = false }: { quota?: boolean }) => {
   const dispatch = useAppDispatch();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -612,14 +615,15 @@ export const Membership = () => {
 
   return (
     <PageContainer>
-      <PageTitle title="会员套餐" />
+      <PageTitle title={quota ? "存储配额" : "会员套餐"} />
       <Container maxWidth="md" sx={{ pb: 5 }}>
-        <PlanPanel personal revision={revision} refresh={() => setRevision((n) => n + 1)} />
+        <PlanPanel personal quota={quota} revision={revision} refresh={() => setRevision((n) => n + 1)} />
       </Container>
     </PageContainer>
   );
 };
 
+export const Quota = () => <Membership quota />;
 export const Orders = () => <Records kind="orders" />;
 export const Events = () => <Records kind="events" />;
 export const Reports = () => <Records kind="reports" />;

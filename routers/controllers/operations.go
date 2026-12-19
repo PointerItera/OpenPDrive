@@ -23,7 +23,7 @@ func opsStore(c *gin.Context) operations.Store {
 }
 func opsResult(c *gin.Context, data any, err error) {
 	switch {
-	case errors.Is(err, operations.ErrGroup), errors.Is(err, operations.ErrPeriod), errors.Is(err, operations.ErrCurrent), errors.Is(err, operations.ErrFunds), errors.Is(err, operations.ErrRefund):
+	case errors.Is(err, operations.ErrQuota), errors.Is(err, operations.ErrGroup), errors.Is(err, operations.ErrPeriod), errors.Is(err, operations.ErrCurrent), errors.Is(err, operations.ErrFunds), errors.Is(err, operations.ErrRefund):
 		c.JSON(200, serializer.ParamErr(c, err.Error(), nil))
 	case errors.Is(err, operations.ErrConflict):
 		c.JSON(200, serializer.ErrWithDetails(c, 409, "记录已处理、重复提交或已失效，请刷新后重试。", nil))
@@ -116,9 +116,18 @@ func Membership(c *gin.Context) {
 		opsResult(c, nil, e)
 		return
 	}
-	var balance int64
-	e = s.One(c, "SELECT COALESCE(MAX(balance),0) FROM opd_wallet WHERE uid=?", []any{me.ID}, &balance)
-	opsResult(c, gin.H{"balance": balance, "membership": m, "can_buy": operations.CanPurchase(me), "current_group": me.GroupUsers}, e)
+	extra, e := operations.ExtraBytes(c, s.DB, me.ID)
+	if e != nil {
+		opsResult(c, nil, e)
+		return
+	}
+	g, e := s.DB.Group.Get(c, me.GroupUsers)
+	if e != nil {
+		opsResult(c, nil, e)
+		return
+	}
+	balance, e := s.Balance(c, me.ID)
+	opsResult(c, gin.H{"extra": extra, "used": me.Storage, "total": g.MaxStorage + extra, "balance": balance, "membership": m, "can_buy": operations.CanPurchase(me), "current_group": me.GroupUsers}, e)
 }
 func RedeemPlan(c *gin.Context) {
 	id, ok := opsID(c)
@@ -139,8 +148,8 @@ func AddPlan(c *gin.Context) {
 	}
 	p.Title = strings.TrimSpace(p.Title)
 	p.Instructions = strings.TrimSpace(p.Instructions)
-	if !opsText(p.Title, 80) || (p.Instructions != "" && !opsText(p.Instructions, 800)) || p.GroupID <= 3 || (p.Monthly <= 0 && p.Yearly <= 0) {
-		c.JSON(200, serializer.ParamErr(c, "请选择会员组并填写套餐名称及月付或年付积分", nil))
+	if !opsText(p.Title, 80) || (p.Instructions != "" && !opsText(p.Instructions, 800)) || (p.GB == 0 && p.Points == 0 && (p.GroupID <= 3 || (p.Monthly <= 0 && p.Yearly <= 0))) {
+		c.JSON(200, serializer.ParamErr(c, "请检查套餐名称、价格和权益说明", nil))
 		return
 	}
 	opsResult(c, nil, opsStore(c).Publish(c, p, dependency.FromContext(c).SettingProvider().DefaultGroup(c)))

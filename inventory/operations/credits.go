@@ -233,6 +233,9 @@ func (s Store) FinishCharge(ctx context.Context, uid int, code, plan, trade stri
 		if e := t.exec(ctx, "UPDATE opd_charge SET trade=? WHERE code=? AND trade IS NULL", trade, code); e != nil {
 			return e
 		}
-		return t.post(ctx, c.UID, "afdian/"+trade, fmt.Sprintf("爱发电充值 · ¥%d.%02d", cents/100, cents%100), c.Points, 0)
+		if e := t.post(ctx, c.UID, "afdian/"+trade, fmt.Sprintf("爱发电充值 · ¥%d.%02d", cents/100, cents%100), c.Points, 0); e != nil {
+			return e
+		}
+		return t.receipt(ctx, c.UID, "afdian/"+trade, fmt.Sprintf("充值 %d 积分", c.Points), fmt.Sprintf("¥%d.%02d", cents/100, cents%100))
 	})
 }

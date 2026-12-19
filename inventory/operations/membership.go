@@ -69,6 +69,9 @@ func (s Store) insertID(ctx context.Context, q string, args ...any) (int64, erro
 }
 
 func (s Store) Publish(ctx context.Context, p Plan, def int) error {
+	if p.GB != 0 || p.Points != 0 {
+		return s.publishQuota(ctx, p)
+	}
 	if p.GroupID <= 3 || p.GroupID == def || strings.TrimSpace(p.Title) == "" || p.Monthly < 0 || p.Yearly < 0 || p.Monthly > 99999999 || p.Yearly > 99999999 || (p.Monthly == 0 && p.Yearly == 0) {
 		return ErrPeriod
 	}
@@ -179,6 +182,9 @@ func (s Store) Purchase(ctx context.Context, uid, def int, plan int64, p Purchas
 	if len(p.Request) < 16 || len(p.Request) > 64 || p.Price <= 0 {
 		return ErrConflict
 	}
+	if p.Cycle == "quota" {
+		return s.buyQuota(ctx, uid, plan, p, now)
+	}
 	return s.Txn(ctx, func(t Store) error {
 		if e := t.expire(ctx, uid, def, now); e != nil {
 			return e
@@ -243,6 +249,9 @@ func (s Store) Purchase(ctx context.Context, uid, def int, plan int64, p Purchas
 			return e
 		}
 		if e = t.exec(ctx, "INSERT INTO opd_group_orders(order_id,gid,group_name,cycle,points,starts_ms,ends_ms) VALUES(?,?,?,?,?,?,?)", oid, gid, target.Name, p.Cycle, price, start, until); e != nil {
+			return e
+		}
+		if e = t.receipt(ctx, uid, fmt.Sprint(oid), title+" · "+term, fmt.Sprintf("%d 积分", price)); e != nil {
 			return e
 		}
 		if active != 0 {

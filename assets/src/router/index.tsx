@@ -266,6 +266,12 @@ export const router = createBrowserRouter([
             },
           },
           {
+            path: "/quota",
+            async lazy() {
+              return { Component: (await import("../component/Operations/Records")).Quota };
+            },
+          },
+          {
             path: "/wallet",
             async lazy() {
               return { Component: (await import("../component/Drive/Workspace")).Credits };

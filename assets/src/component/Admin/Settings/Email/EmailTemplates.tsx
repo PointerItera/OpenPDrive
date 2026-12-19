@@ -1,23 +1,14 @@
 import { ExpandMoreRounded } from "@mui/icons-material";
-import { Box, Typography } from "@mui/material";
+import { Box, Typography, Switch, FormControlLabel } from "@mui/material";
 import AccordionDetails from "@mui/material/AccordionDetails";
-import React, { useContext, useState } from "react";
+import React, { useContext } from "react";
 import { useTranslation } from "react-i18next";
-import SettingForm, { ProChip } from "../../../Pages/Setting/SettingForm.tsx";
+import SettingForm from "../../../Pages/Setting/SettingForm.tsx";
 import { MagicVar } from "../../Common/MagicVarDialog.tsx";
-import ProDialog from "../../Common/ProDialog.tsx";
 import { SettingContext } from "../SettingWrapper.tsx";
 import { SettingSection, SettingSectionContent } from "../Settings.tsx";
 import { AccordionSummary, StyledAccordion } from "../UserSession/SSOSettings.tsx";
 import EmailTemplateEditor from "./EmailTemplateEditor.tsx";
-interface EmailTemplate {
-  key: string;
-  title: string;
-  description: string;
-  magicVars: MagicVar[];
-  pro: boolean;
-}
-
 const commonMagicVars: MagicVar[] = [
   {
     value: "settings.mainTitle",
@@ -77,7 +68,6 @@ const userMagicVars: MagicVar[] = [
 const EmailTemplates: React.FC = () => {
   const { t } = useTranslation("dashboard");
   const { setSettings, values } = useContext(SettingContext);
-  const [proOpen, setProOpen] = useState(false);
 
   // Template setting keys
   const templateSettings = [
@@ -85,7 +75,15 @@ const EmailTemplates: React.FC = () => {
       key: "mail_receipt_template",
       title: "receiptEmailTemplate",
       description: "receiptEmailTemplateDes",
-      pro: true,
+      enabled: "mail_receipt_enabled",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { name: "{{ .OrderID }}", value: "订单号", example: "1024" },
+        { name: "{{ .Product }}", value: "商品", example: "存储配额 20 GB" },
+        { name: "{{ .Amount }}", value: "实付", example: "100 积分" },
+        { name: "{{ .Url }}", value: "订单或钱包链接", example: "https://example.com/settings?tab=orders" },
+      ],
     },
     {
       key: "mail_activation_template",
@@ -105,7 +103,14 @@ const EmailTemplates: React.FC = () => {
       key: "mail_exceed_quota_template",
       title: "quotaExceededEmailTemplate",
       description: "quotaExceededEmailTemplateDes",
-      pro: true,
+      enabled: "mail_exceed_quota_enabled",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { name: "{{ .Used }}", value: "已用空间", example: "12 GB" },
+        { name: "{{ .Total }}", value: "总配额", example: "10 GB" },
+        { name: "{{ .Url }}", value: "扩容链接", example: "https://example.com/quota" },
+      ],
     },
     {
       key: "mail_reset_template",
@@ -123,37 +128,33 @@ const EmailTemplates: React.FC = () => {
     },
   ];
 
-  const handleProClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setProOpen(true);
-  };
-
   return (
     <SettingSection>
-      <ProDialog open={proOpen} onClose={() => setProOpen(false)} />
       <Typography variant="h6" gutterBottom>
         {t("settings.emailTemplates")}
       </Typography>
       <SettingSectionContent>
         <Box>
           {templateSettings.map((template) => (
-            <StyledAccordion
-              disableGutters
-              onClick={template.pro ? handleProClick : undefined}
-              key={template.key}
-              expanded={template.pro ? false : undefined}
-              TransitionProps={{ unmountOnExit: true }}
-            >
+            <StyledAccordion disableGutters key={template.key} TransitionProps={{ unmountOnExit: true }}>
               <AccordionSummary expandIcon={<ExpandMoreRounded />}>
-                <Typography>
-                  {t("settings." + template.title)}
-                  {template.pro && <ProChip label="Pro" color="primary" size="small" />}
-                </Typography>
+                <Typography>{t("settings." + template.title)}</Typography>
               </AccordionSummary>
               <AccordionDetails sx={{ display: "block" }}>
                 <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
                   {t("settings." + template.description)}{" "}
                 </Typography>
+                {template.enabled && (
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={values[template.enabled] === "1"}
+                        onChange={(_, checked) => setSettings({ [template.enabled!]: checked ? "1" : "0" })}
+                      />
+                    }
+                    label="启用邮件通知"
+                  />
+                )}
                 <SettingForm noContainer lgWidth={12}>
                   <Box sx={{ width: "100%" }}>
                     <EmailTemplateEditor

@@ -75,7 +75,7 @@ func (c *settingClient) Set(ctx context.Context, settings map[string]string) err
 	for k, v := range settings {
 		var err error
 		switch k {
-		case "app_feedback", "app_forum":
+		case "app_feedback", "app_forum", "mail_receipt_template", "mail_exceed_quota_template", "mail_receipt_enabled", "mail_exceed_quota_enabled":
 			// Existing installations may predate these defaults without a schema version change.
 			err = c.client.Setting.Create().SetName(k).SetValue(v).
 				OnConflictColumns(setting.FieldName).UpdateNewValues().Exec(ctx)
@@ -504,6 +504,10 @@ var mailTemplateContents = []MailTemplateContent{
 }
 
 var DefaultSettings = map[string]string{
+	"mail_receipt_enabled":                       "0",
+	"mail_exceed_quota_enabled":                  "0",
+	"mail_receipt_template":                      `[{"language":"zh-CN","title":"{{ .CommonContext.SiteBasic.Name }} · 支付收据 #{{ .OrderID }}","body":"<p>{{ .User.Nick }}，你好！</p><p>你的订单 #{{ .OrderID }} 已支付成功。</p><p>商品　{{ .Product }}<br>实付　{{ .Amount }}</p><p><a href='{{ .Url }}'>查看交易记录</a></p>"}]`,
+	"mail_exceed_quota_template":                 `[{"language":"zh-CN","title":"{{ .CommonContext.SiteBasic.Name }} · 存储空间已超出配额","body":"<p>{{ .User.Nick }}，你好！</p><p>你已使用 {{ .Used }}，当前总配额为 {{ .Total }}。请清理文件或购买扩容包，以便继续上传。</p><p><a href='{{ .Url }}'>查看存储配额</a></p>"}]`,
 	"siteURL":                                    `http://localhost:5212`,
 	"siteName":                                   `Cloudreve`,
 	"siteDes":                                    "Cloudreve",
