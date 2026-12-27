@@ -1,6 +1,6 @@
 import { ArrowBackIos } from "@mui/icons-material";
 import { LoadingButton } from "@mui/lab";
-import { Box, Button, Typography } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { enqueueSnackbar } from "notistack";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -96,6 +96,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
   const captchaState = useRef<CaptchaParams>();
   const twoFaSession = useRef<string>("");
   const [loginOptions, setLoginOptions] = useState<PrepareLoginResponse>();
+  const [lookupFailed, setLookupFailed] = useState(false);
 
   // OAuth-specific state
   const [oauthError, setOauthError] = useState<string | null>(null);
@@ -206,6 +207,8 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
   const prepareLogin = useCallback(async () => {
     try {
       setLoading(true);
+      setLookupFailed(false);
+      setLoginOptions(undefined);
       const opts = await dispatch(sendPrepareLogin(email));
       setLoginOptions(opts);
       setPhase(EmailLoginPhase.CollectPassword);
@@ -213,6 +216,8 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
       if (e instanceof AppError && e.code === Code.NodeFound) {
         // User not registered yet, guided to register
         setPhase(EmailLoginPhase.SignupNeeded);
+      } else if (!(e instanceof AppError)) {
+        setLookupFailed(true);
       }
     } finally {
       setLoading(false);
@@ -284,6 +289,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
 
   const submit = (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault();
+    if (loading) return;
     switch (phase) {
       case EmailLoginPhase.CollectEmail:
         prepareLogin();
@@ -292,7 +298,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
         navigate(`/session/signup?email=${email}`);
         break;
       case EmailLoginPhase.CollectPassword:
-        passwordLogin(email, pwd, captchaState.current);
+        if (loginOptions?.password_enabled) passwordLogin(email, pwd, captchaState.current);
         break;
       case EmailLoginPhase.Collect2FA:
         finish2FA(otp, twoFaSession.current);
@@ -347,7 +353,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
       case EmailLoginPhase.CollectEmail:
         phaseSetting = {
           title: t("login.siginToYourAccount"),
-          nextButtonText: t("login.continue"),
+          nextButtonText: lookupFailed ? t("uploader.retry", { defaultValue: "重试" }) : t("login.continue"),
           showBackButton: false,
         };
         break;
@@ -361,7 +367,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
         break;
       case EmailLoginPhase.CollectPassword:
         phaseSetting = {
-          title: t("login.enterPassword"),
+          title: loginOptions?.password_enabled ? t("login.enterPassword") : t("login.siginToYourAccount"),
           nextButtonText: t("login.signIn"),
           showBackButton: true,
           previous: EmailLoginPhase.CollectEmail,
@@ -425,7 +431,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
       ),
     };
     return phaseSetting;
-  }, [phase, t, loading, sendConsent]);
+  }, [phase, t, loading, sendConsent, loginOptions, lookupFailed]);
 
   // Render OAuth error state
   if (oauthError) {
@@ -464,7 +470,7 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
             key={phase}
           >
             <Box>
-              {phase === EmailLoginPhase.CollectPassword && (
+              {phase === EmailLoginPhase.CollectPassword && loginOptions && (
                 <PhaseCollectPassword
                   email={email}
                   pwd={pwd}
@@ -489,12 +495,23 @@ const EmailLogin = ({ oauthConsent }: SignInProps) => {
                 />
               )}
               {phase === EmailLoginPhase.CollectEmail && (
-                <PhaseCollectEmail
-                  email={email}
-                  setEmail={setEmail}
-                  control={phaseConfig.control}
-                  onOAuthPasskeyLogin={isOAuthFlow ? handleOAuthSessionSwitch : undefined}
-                />
+                <>
+                  {lookupFailed && (
+                    <Alert severity="warning">
+                      {t("login.lookupFailed", { defaultValue: "暂时无法获取登录方式，请重试。" })}
+                    </Alert>
+                  )}
+                  <PhaseCollectEmail
+                    email={email}
+                    setEmail={(value) => {
+                      setEmail(value);
+                      setLookupFailed(false);
+                    }}
+                    loading={loading}
+                    control={phaseConfig.control}
+                    onOAuthPasskeyLogin={isOAuthFlow ? handleOAuthSessionSwitch : undefined}
+                  />
+                </>
               )}
               {phase === EmailLoginPhase.Consent && app && (
                 <PhaseConsent

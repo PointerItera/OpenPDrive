@@ -20,13 +20,14 @@ func (s Store) SpeedOrder(ctx context.Context, code string, uid int) (Charge, er
 }
 
 func (s Store) FinishSpeed(ctx context.Context, c Charge, trade string) error {
-	if !strings.HasPrefix(c.Plan, "speed:") || trade == "" || len(trade) > 64 || c.UID <= 0 {
+	if IsShop(c.Plan) || !strings.HasPrefix(c.Plan, "speed:") || trade == "" || len(trade) > 64 || c.UID <= 0 {
 		return ErrConflict
 	}
 	return s.finishCharge(ctx, c.UID, c.Code, c.Plan, "speed/"+trade, c.Cents, "", "在线")
 }
 
 type TopUp struct {
+	Product, State      string
 	GB                  int64
 	Code                string
 	Cents, Points, Time int64
@@ -34,7 +35,9 @@ type TopUp struct {
 }
 
 func (s Store) SpeedHistory(ctx context.Context, uid int) ([]TopUp, error) {
-	rows, err := s.Rows(ctx, "SELECT code,cents,points,created_ms,plan,CASE WHEN trade IS NULL THEN 0 ELSE 1 END FROM opd_charge WHERE uid=? AND plan LIKE 'speed:%' ORDER BY created_ms DESC LIMIT 20", uid)
+	rows, err := s.Rows(ctx, `SELECT c.code,c.cents,c.points,c.created_ms,c.plan,CASE WHEN c.trade IS NULL THEN 0 ELSE 1 END,COALESCE(r.title,''),COALESCE(r.state,'')
+FROM opd_charge c LEFT JOIN opd_checkout x ON x.code=c.code LEFT JOIN disk_orders r ON r.id=x.order_id
+WHERE c.uid=? AND c.plan LIKE 'speed:%' ORDER BY c.created_ms DESC LIMIT 20`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +46,7 @@ func (s Store) SpeedHistory(ctx context.Context, uid int) ([]TopUp, error) {
 	for rows.Next() {
 		var v TopUp
 		var plan string
-		if err = rows.Scan(&v.Code, &v.Cents, &v.Points, &v.Time, &plan, &v.Paid); err != nil {
+		if err = rows.Scan(&v.Code, &v.Cents, &v.Points, &v.Time, &plan, &v.Paid, &v.Product, &v.State); err != nil {
 			return nil, err
 		}
 		v.GB = TrafficGB(plan)

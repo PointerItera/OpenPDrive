@@ -44,12 +44,13 @@ export const LegalLinks = () => {
 
 interface PhaseCollectEmailProps {
   email: string;
+  loading?: boolean;
   setEmail: (email: string) => void;
   control?: Control;
   onOAuthPasskeyLogin?: (response: LoginResponse) => void;
 }
 
-const PhaseCollectEmail = ({ email, setEmail, control, onOAuthPasskeyLogin }: PhaseCollectEmailProps) => {
+const PhaseCollectEmail = ({ email, setEmail, loading, control, onOAuthPasskeyLogin }: PhaseCollectEmailProps) => {
   const { t } = useTranslation();
   const query = useQuery();
   const { register_enabled, authn } = useAppSelector((state) => state.siteConfig.login.config);
@@ -69,6 +70,7 @@ const PhaseCollectEmail = ({ email, setEmail, control, onOAuthPasskeyLogin }: Ph
       <FormControl variant="standard" margin="normal" required fullWidth>
         <OutlineIconTextField
           label={t("login.email")}
+          disabled={loading}
           variant={"outlined"}
           inputProps={{
             id: "email",

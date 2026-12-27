@@ -26,7 +26,6 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager/entitysource"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
-	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/gin-gonic/gin"
@@ -96,7 +95,11 @@ func ServeHTTP(c *gin.Context) {
 	}
 
 	if err != nil {
-		dep.Logger().Debug("WebDAV request failed with error: %s", err)
+		if status >= 500 {
+			dep.Logger().Warning("WebDAV %s failed: status=%d cause=%s", c.Request.Method, status, davFailure(err))
+		} else {
+			dep.Logger().Debug("WebDAV %s failed: status=%d", c.Request.Method, status)
+		}
 	}
 }
 
@@ -257,9 +260,19 @@ func handlePut(c *gin.Context, user *ent.User, fm manager.FileManager) (status i
 	// TODO(rost): Support the If-Match, If-None-Match headers? See bradfitz'
 	// comments in http.checkEtag.
 
-	rc, fileSize, err := request.SniffContentLength(c.Request)
-	if err != nil {
-		return http.StatusBadRequest, err
+	rc, fileSize := c.Request.Body, c.Request.ContentLength
+	if fileSize < 0 {
+		capacity, err := fm.Capacity(ctx)
+		if err != nil {
+			return purposeStatusCodeFromError(err), err
+		}
+		dir := util.DataPath(dependency.FromContext(ctx).SettingProvider().TempPath(ctx))
+		tmp, size, cleanup, err := spoolDAVBody(c.Request, dir, max(0, capacity.Total-capacity.Used))
+		if err != nil {
+			return purposeStatusCodeFromError(err), err
+		}
+		defer cleanup()
+		rc, fileSize = tmp, size
 	}
 
 	fileData := &fs.UploadRequest{
@@ -269,7 +282,7 @@ func handlePut(c *gin.Context, user *ent.User, fm manager.FileManager) (status i
 			Size: fileSize,
 		},
 		File: rc,
-		Mode: fs.ModeOverwrite,
+		Mode: fs.ModeOverwrite | fs.ModeWebDAV,
 	}
 
 	m := manager.NewFileManager(dependency.FromContext(ctx), user)
@@ -359,10 +372,11 @@ func handleGetHeadPost(c *gin.Context, user *ent.User, fm manager.FileManager) (
 
 	defer es.Close()
 
-	es.Apply(entitysource.WithSpeedLimit(int64(user.Edges.Group.SpeedLimit)))
+	es.Apply(entitysource.WithSpeedLimit(int64(user.Edges.Group.SpeedLimit)), entitysource.WithWebDAV())
 	if es.ShouldInternalProxy() ||
 		(user.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountProxy)) &&
 			user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionWebDAVProxy))) {
+		c.Header("Cache-Control", "private, no-store")
 		es.Serve(c.Writer, c.Request)
 	} else {
 		settings := dependency.FromContext(c).SettingProvider()
@@ -779,6 +793,12 @@ func handleProppatch(c *gin.Context, user *ent.User, fm manager.FileManager) (st
 }
 
 func purposeStatusCodeFromError(err error) int {
+	if errors.Is(err, errInvalidDAVBody) {
+		return http.StatusBadRequest
+	}
+	if errors.Is(err, errDAVTempSpace) {
+		return http.StatusInsufficientStorage
+	}
 	if ent.IsNotFound(err) {
 		return http.StatusNotFound
 	}
@@ -797,6 +817,10 @@ func purposeStatusCodeFromError(err error) int {
 	var appErr serializer.AppError
 	if errors.As(err, &appErr) {
 		switch appErr.Code {
+		case serializer.CodeInsufficientCapacity:
+			return http.StatusInsufficientStorage
+		case serializer.CodeFileTooLarge:
+			return http.StatusRequestEntityTooLarge
 		case serializer.CodeNotFound, serializer.CodeParentNotExist, serializer.CodeEntityNotExist:
 			return http.StatusNotFound
 		case serializer.CodeNoPermissionErr:

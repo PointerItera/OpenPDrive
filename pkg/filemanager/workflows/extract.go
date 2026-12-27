@@ -394,10 +394,10 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 			return nil
 		}
 
-		if f.FileInfo.IsDir() {
+		if manager.IsArchiveDirectory(f.NameInArchive, f.FileInfo) {
 			_, err := fm.Create(ctx, savePath, types.FileTypeFolder)
 			if err != nil {
-				m.l.Warning("Failed to create directory %q: %s, skipping...", rawPath, err)
+				return fmt.Errorf("failed to create archive directory %q: %w", rawPath, err)
 			}
 
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
@@ -768,10 +768,10 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 			return nil
 		}
 
-		if f.FileInfo.IsDir() {
+		if manager.IsArchiveDirectory(f.NameInArchive, f.FileInfo) {
 			_, err := fm.Create(ctx, savePath, types.FileTypeFolder, fs.WithNode(m.node), fs.WithStatelessUserID(m.state.UserID))
 			if err != nil {
-				m.l.Warning("Failed to create directory %q: %s, skipping...", rawPath, err)
+				return fmt.Errorf("failed to create archive directory %q: %w", rawPath, err)
 			}
 
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)

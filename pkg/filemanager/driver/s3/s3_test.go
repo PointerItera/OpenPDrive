@@ -28,6 +28,14 @@ func (s stubSettings) SiteURL(context.Context) *url.URL {
 
 type stubMime struct{}
 
+func TestDAVPartSize(t *testing.T) {
+	require.EqualValues(t, 8<<20, davPartSize(60<<20, 25<<20))
+	require.EqualValues(t, 5<<20, davPartSize(0, 1<<20))
+	require.EqualValues(t, 6<<20, davPartSize(6<<30, 6<<20))
+	const large = 500<<30
+	require.GreaterOrEqual(t, davPartSize(large, 25<<20)*10000, int64(large))
+}
+
 func (stubMime) TypeByName(string) string {
 	return "application/octet-stream"
 }

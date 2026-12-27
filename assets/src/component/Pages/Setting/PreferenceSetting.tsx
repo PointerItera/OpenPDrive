@@ -199,7 +199,7 @@ const PreferenceSetting = ({ setting, setSetting }: PreferenceSettingProps) => {
 
   return (
     <Stack spacing={3}>
-      <SettingForm title="指向 AI" anchorId="assistant">
+      <SettingForm title="AI 助手" anchorId="assistant">
         <AssistantPreference />
       </SettingForm>
       <SettingForm title={t("setting.language")} lgWidth={3}>

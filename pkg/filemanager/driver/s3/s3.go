@@ -206,6 +206,12 @@ func (handler *Driver) Put(ctx context.Context, file *fs.UploadRequest) error {
 
 	uploader := s3manager.NewUploader(handler.sess, func(u *s3manager.Uploader) {
 		u.PartSize = handler.chunkSize
+		if file.Mode&fs.ModeWebDAV != 0 {
+			// DAV uploads stream through the server. Start forwarding early so a
+			// slow upstream does not leave the client waiting for a full 25 MiB part.
+			u.PartSize = davPartSize(file.Props.Size, handler.chunkSize)
+			u.Concurrency = 2
+		}
 	})
 
 	mimeType := file.Props.MimeType
@@ -213,18 +219,27 @@ func (handler *Driver) Put(ctx context.Context, file *fs.UploadRequest) error {
 		mimeType = handler.mime.TypeByName(file.Props.Uri.Name())
 	}
 
+	body := &io.LimitedReader{R: file, N: file.Props.Size}
 	_, err := uploader.UploadWithContext(ctx, &s3manager.UploadInput{
 		Bucket:      &handler.policy.BucketName,
 		Key:         &file.Props.SavePath,
-		Body:        io.LimitReader(file, file.Props.Size),
+		Body:        body,
 		ContentType: aws.String(mimeType),
 	})
 
 	if err != nil {
 		return err
 	}
+	if file.Mode&fs.ModeWebDAV != 0 && body.N != 0 {
+		return io.ErrUnexpectedEOF
+	}
 
 	return nil
+}
+
+func davPartSize(size, configured int64) int64 {
+	// Streaming readers cannot seek, so the SDK cannot adjust the part size.
+	return max(s3manager.MinUploadPartSize, min(configured, 8<<20), (size-1)/s3manager.MaxUploadParts+1)
 }
 
 // Delete 删除一个或多个文件，

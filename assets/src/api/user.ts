@@ -190,6 +190,7 @@ export interface FinishPasskeyLoginService {
 }
 
 export interface SignUpService extends CaptchaRequest {
+  invite_code?: string;
   email: string;
   password: string;
   language: string;

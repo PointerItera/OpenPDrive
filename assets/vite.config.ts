@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react-swc";
-import { promises as fs } from "fs";
+import { existsSync, promises as fs } from "fs";
 import { resolve } from "path";
 import { defineConfig } from "vite";
 // import mkcert from "vite-plugin-mkcert";
@@ -12,22 +12,25 @@ const backendProxyOption = { target: backend, headers: { host: new URL(backend).
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
+    {
+      name: "optional-misans-files",
+      enforce: "pre",
+      transform(css, id) {
+        if (!id.endsWith("/src/fonts/misans.css")) return;
+        // The source distribution includes local font fallbacks but no MiSans files.
+        return css.replace(/,\s*url\("\.\/(MiSans-[a-zA-Z]+\.woff2)"\) format\("woff2"\)/g, (src, name) =>
+          existsSync(resolve(__dirname, "src/fonts", name)) ? src : "",
+        );
+      },
+    },
     react(),
     VitePWA({
       registerType: "prompt",
       injectRegister: "auto",
       manifest: false,
       workbox: {
-        globIgnores: [
-          "**/*leaflet*",
-          "**/*mapbox*",
-          "**/*Leaflet*",
-          "**/*Mapbox*",
-          "**/*three*",
-          "**/*ModelCanvas*",
-          "**/*draco*",
-          "**/*basis*",
-        ],
+        // Keep first-time installs from fetching every editor and worker during sign-in.
+        globPatterns: ["index.html", "assets/{index,common,react,HomePage,FrameManagerBundle}-*.{css,js}"],
         maximumFileSizeToCacheInBytes: 10000000,
         navigateFallbackDenylist: [/^\/pdfviewer.html/, /^\/api\/(.+)/, /^\/f\/(.+)/, /^\/s\/(.+)/],
       },

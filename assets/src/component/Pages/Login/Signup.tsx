@@ -1,5 +1,5 @@
 import { LoadingButton } from "@mui/lab";
-import { Box, Divider, FormControl, Link, Typography } from "@mui/material";
+import { Box, Button, Divider, FormControl, Link, TextField, Typography } from "@mui/material";
 import i18next from "i18next";
 import { useSnackbar } from "notistack";
 import { useEffect, useRef, useState } from "react";
@@ -46,6 +46,8 @@ const SignUp = () => {
   const { enqueueSnackbar } = useSnackbar();
   const dispatch = useAppDispatch();
   const query = useQuery();
+  const [invite, setInvite] = useState(() => (query.get("invite") ?? "").trim().toUpperCase().slice(0, 32));
+  const [showInvite, setShowInvite] = useState(!!invite);
 
   const [phase, setPhase] = useState<SignUpPhase>(SignUpPhase.Main);
   const formRef = useRef<HTMLFormElement>(null);
@@ -87,6 +89,7 @@ const SignUp = () => {
     dispatch(
       sendSinUp({
         email,
+        invite_code: invite.trim() || undefined,
         password,
         language: i18next.language,
         ...captchaState.current,
@@ -206,6 +209,22 @@ const SignUp = () => {
                         autoComplete={"false"}
                       />
                     </FormControl>
+                    {showInvite ? (
+                      <TextField
+                        fullWidth
+                        margin="normal"
+                        label="邀请码（选填）"
+                        inputProps={{ maxLength: 32, autoCapitalize: "characters" }}
+                        autoComplete="off"
+                        value={invite}
+                        onChange={(event) => setInvite(event.target.value.toUpperCase())}
+                        helperText="首次注册时填写。活动期间按邮箱激活顺序发放，名额用完后双方均无奖励。"
+                      />
+                    ) : (
+                      <Button size="small" onClick={() => setShowInvite(true)}>
+                        我有邀请码
+                      </Button>
+                    )}
                     {reg_captcha && (
                       <FormControl variant="standard" margin="normal" required fullWidth>
                         <Captcha

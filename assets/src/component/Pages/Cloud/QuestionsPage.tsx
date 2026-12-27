@@ -33,7 +33,7 @@ function Answer({ question }: { question: string }) {
         <SparkleFilled color="primary" sx={{ mt: 0.35 }} />
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={600} lineHeight={1.8}>
-            指向 AI
+            AI 助手
           </Typography>
           <Typography mt={0.75} lineHeight={1.85}>
             {result?.answer ?? "示例资料中没有找到答案。你可以试试总结产品手册、对比版本或提取会议待办。"}

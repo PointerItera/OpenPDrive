@@ -11,6 +11,7 @@ import FolderArrowRightOutlined from "../../Icons/FolderArrowRightOutlined.tsx";
 import { setChangeIconDialog, setPinFileDialog } from "../../../redux/globalStateSlice.ts";
 import { getFileLinkedUri } from "../../../util";
 import PinOutlined from "../../Icons/PinOutlined.tsx";
+import { PaletteOutlined } from "@mui/icons-material";
 import EmojiEdit from "../../Icons/EmojiEdit.tsx";
 import FolderColorQuickAction from "../FileInfo/FolderColorQuickAction.tsx";
 import { DenseDivider } from "./ContextMenu.tsx";
@@ -79,9 +80,11 @@ const OrganizeMenuItems = ({ displayOpt, targets }: SubMenuItemsProps) => {
           )}
         >
           <ListItemIcon>
-            <EmojiEdit fontSize="small" />
+            {displayOpt.showChangeFolderColor ? <PaletteOutlined fontSize="small" /> : <EmojiEdit fontSize="small" />}
           </ListItemIcon>
-          <ListItemText>{t("application:fileManager.customizeIcon")}</ListItemText>
+          <ListItemText>
+            {displayOpt.showChangeFolderColor ? "个性化文件夹" : t("application:fileManager.customizeIcon")}
+          </ListItemText>
         </CascadingMenuItem>
       )}
       {showDivider && <DenseDivider />}

@@ -1,4 +1,4 @@
-import { Divider, FormControl, Link, Stack, Typography } from "@mui/material";
+import { Button, Divider, FormControl, Link, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { LoginResponse, PrepareLoginResponse } from "../../../../api/user.ts";
 import { useAppSelector } from "../../../../redux/hooks.ts";
@@ -13,7 +13,7 @@ interface PhaseCollectPasswordProps {
   email: string;
   setPwd: (pwd: string) => void;
   control?: Control;
-  loginOptions?: PrepareLoginResponse;
+  loginOptions: PrepareLoginResponse;
   captchaGen: number;
   setCaptchaState: (state: CaptchaParams) => void;
   onForget?: () => void;
@@ -34,10 +34,10 @@ const PhaseCollectPassword = ({
   const { t } = useTranslation();
   const { login_captcha, authn } = useAppSelector((state) => state.siteConfig.login.config);
 
-  const moreOptions = loginOptions?.webauthn_enabled && authn;
+  const moreOptions = loginOptions.webauthn_enabled && authn && !!navigator.credentials && !!window.PublicKeyCredential;
   return (
     <>
-      {loginOptions?.password_enabled && (
+      {loginOptions.password_enabled && (
         <>
           <Typography color={"text.secondary"}>{t("login.enterPasswordHint", { email: email })}</Typography>
           <FormControl variant="standard" margin="normal" required fullWidth>
@@ -77,13 +77,22 @@ const PhaseCollectPassword = ({
           )}
         </>
       )}
-      {!loginOptions?.password_enabled && (
+      {!loginOptions.password_enabled && (
         <Typography color={"text.secondary"} sx={{ mb: 2 }}>
-          {t("login.paswordlessHint", { email: email })}
+          {moreOptions
+            ? t("login.paswordlessHint", { email })
+            : t("login.noAvailableMethod", {
+                defaultValue: "当前没有可用的登录方式。请尝试其他浏览器，或通过邮箱找回密码。",
+              })}
         </Typography>
       )}
       <Stack spacing={1}>
-        {loginOptions?.webauthn_enabled && authn && <PasskeyLoginButton onLoginSuccess={onOAuthPasskeyLogin} />}
+        {moreOptions && <PasskeyLoginButton onLoginSuccess={onOAuthPasskeyLogin} />}
+        {!loginOptions.password_enabled && (
+          <Button type="button" variant={moreOptions ? "text" : "contained"} onClick={onForget}>
+            {t("login.findMyPassword")}
+          </Button>
+        )}
       </Stack>
       {control?.back}
     </>

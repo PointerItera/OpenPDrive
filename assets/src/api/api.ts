@@ -1,6 +1,7 @@
 import { AxiosProgressEvent, CancelToken } from "axios";
 import { EncryptedBlob } from "../component/Uploader/core/uploader/encrypt/blob.ts";
 import i18n from "../i18n.ts";
+import { ConfigLoadState } from "../redux/siteConfigSlice.ts";
 import {
   AdminListGroupResponse,
   AdminListService,
@@ -120,12 +121,21 @@ export function getSiteConfig(section: string, retry = false): ThunkResponse<Sit
         "/site/config/" + section,
         {
           method: "GET",
-          timeout: 8000,
+          timeout: 15000,
+          timeoutErrorMessage: i18n.t("configTimeout", {
+            ns: "common",
+            defaultValue: "网络响应较慢，请稍后重试。",
+          }),
           params: retry ? { _retry: Date.now() } : undefined,
         },
         {
           ...defaultOpts,
-          bypassSnackbar: (e) => !retry || isRequestAbortedError(e),
+          bypassSnackbar: (e) => {
+            // Login and Explorer offer inline recovery. A failed refresh can keep using valid settings.
+            const status = _getState().siteConfig[section]?.loaded;
+            return !retry || section === "login" || section === "explorer" || isRequestAbortedError(e) ||
+              status === ConfigLoadState.CacheHit || status === ConfigLoadState.Loaded;
+          },
           errorSnackbarMsg: (e) => i18n.t("errLoadingSiteConfig", { ns: "common" }) + e.message,
         },
       ),
@@ -134,23 +144,37 @@ export function getSiteConfig(section: string, retry = false): ThunkResponse<Sit
 }
 
 export function sendPrepareLogin(email: string): ThunkResponse<PrepareLoginResponse> {
-  return async (dispatch, _getState) => {
-    return await dispatch(
-      send(
-        "/session/prepare",
-        {
-          params: {
-            email: email,
-          },
-          method: "GET",
-        },
-        {
-          ...defaultOpts,
-          noCredential: true,
-          bypassSnackbar: (e) => e instanceof AppError && e.code == Code.NodeFound,
-        },
-      ),
-    );
+  return async (dispatch) => {
+    // Only retry the read-only lookup. Never repeat a password or passkey submission.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const options = await dispatch(
+          send<PrepareLoginResponse>(
+            "/session/prepare",
+            {
+              params: { email, ...(attempt ? { _retry: Date.now() } : {}) },
+              method: "GET",
+              timeout: 15000,
+              responseType: "json",
+              transitional: { silentJSONParsing: false },
+            },
+            {
+              ...defaultOpts,
+              noCredential: true,
+              bypassSnackbar: (e) => !(e instanceof AppError) || e.code === Code.NodeFound,
+            },
+          ),
+        );
+        if (typeof options?.password_enabled === "boolean" && typeof options.webauthn_enabled === "boolean") {
+          return options;
+        }
+        throw new Error("Invalid login options");
+      } catch (error) {
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (attempt || error instanceof AppError || (status && status >= 400 && status < 500)) throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
+      }
+    }
   };
 }
 

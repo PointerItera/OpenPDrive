@@ -33,19 +33,19 @@ type stubEntity struct {
 	encrypted bool
 }
 
-func (e *stubEntity) ID() int                       { return e.id }
-func (e *stubEntity) Type() types.EntityType        { return types.EntityTypeVersion }
-func (e *stubEntity) Size() int64                   { return e.size }
-func (e *stubEntity) UpdatedAt() time.Time          { return time.Now() }
-func (e *stubEntity) CreatedAt() time.Time          { return time.Now() }
-func (e *stubEntity) Source() string                { return e.source }
-func (e *stubEntity) ReferenceCount() int           { return 1 }
-func (e *stubEntity) PolicyID() int                 { return 1 }
-func (e *stubEntity) UploadSessionID() *uuid.UUID   { return nil }
-func (e *stubEntity) CreatedBy() *ent.User          { return nil }
-func (e *stubEntity) Model() *ent.Entity            { return nil }
-func (e *stubEntity) Props() *types.EntityProps     { return e.props }
-func (e *stubEntity) Encrypted() bool               { return e.encrypted }
+func (e *stubEntity) ID() int                     { return e.id }
+func (e *stubEntity) Type() types.EntityType      { return types.EntityTypeVersion }
+func (e *stubEntity) Size() int64                 { return e.size }
+func (e *stubEntity) UpdatedAt() time.Time        { return time.Now() }
+func (e *stubEntity) CreatedAt() time.Time        { return time.Now() }
+func (e *stubEntity) Source() string              { return e.source }
+func (e *stubEntity) ReferenceCount() int         { return 1 }
+func (e *stubEntity) PolicyID() int               { return 1 }
+func (e *stubEntity) UploadSessionID() *uuid.UUID { return nil }
+func (e *stubEntity) CreatedBy() *ent.User        { return nil }
+func (e *stubEntity) Model() *ent.Entity          { return nil }
+func (e *stubEntity) Props() *types.EntityProps   { return e.props }
+func (e *stubEntity) Encrypted() bool             { return e.encrypted }
 
 type stubRemoteHandler struct {
 	driver.Handler
@@ -128,6 +128,60 @@ func newTestEntitySource(t *testing.T, h driver.Handler, e fs.Entity, cryptorFac
 		cryptorFactory,
 		WithContext(context.Background()),
 	)
+}
+
+func TestDAVS3Proxy(t *testing.T) {
+	var upstreamRequests = make(chan *http.Request, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamRequests <- r.Clone(context.Background())
+		if r.URL.Path == "/fail" {
+			w.Header().Set("Location", "https://example.invalid/?private")
+			http.Error(w, "upstream credentials", http.StatusForbidden)
+			return
+		}
+		http.ServeContent(w, r, "sample.txt", time.Time{}, strings.NewReader("hello"))
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		method, path, ifRange string
+		status                int
+		body                  string
+	}{
+		{"GET", "中文 空格.txt", "", 206, "el"},
+		{"GET", "中文 空格.txt", `"stale"`, 200, "hello"},
+		{"HEAD", "中文 空格.txt", "", 200, ""},
+		{"GET", "fail", "", 502, ""},
+	} {
+		source := newTestEntitySource(t, &stubRemoteHandler{upstreamURL: server.URL}, &stubEntity{id: 12, source: tc.path, size: 5}, nil)
+		require.False(t, source.ShouldInternalProxy())
+		source.Apply(WithWebDAV())
+		require.True(t, source.ShouldInternalProxy())
+		r := httptest.NewRequest(tc.method, "/dav/sample.txt", nil)
+		r.Header.Set("Cookie", "session=example")
+		r.Header.Set("Authorization", "Basic example")
+		r.Header.Set("If", "lock")
+		if tc.method == "GET" {
+			r.Header.Set("Range", "bytes=1-2")
+		}
+		if tc.ifRange != "" {
+			r.Header.Set("If-Range", tc.ifRange)
+		}
+		rec := httptest.NewRecorder()
+		source.Serve(rec, r)
+		require.Equal(t, tc.status, rec.Code)
+		require.Equal(t, tc.body, rec.Body.String())
+		require.Empty(t, rec.Header().Get("Location"))
+		select {
+		case got := <-upstreamRequests:
+			require.Equal(t, tc.method, got.Method)
+			require.Equal(t, tc.method, got.URL.Query().Get("signed_method"))
+			for _, key := range []string{"Authorization", "Cookie", "If", "If-Range", "X-Forwarded-For"} {
+				require.Empty(t, got.Header.Get(key))
+			}
+		default:
+			t.Fatal("storage not contacted")
+		}
+	}
 }
 
 func TestServeRemoteMethods(t *testing.T) {

@@ -24,7 +24,7 @@ import { CSSTransition, SwitchTransition } from "react-transition-group";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getDashboardSummary } from "../../../api/api.ts";
 import { HomepageSummary } from "../../../api/dashboard.ts";
-import { useAppDispatch } from "../../../redux/hooks.ts";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { NoticeDetail, NoticeList } from "../../Announcements/NoticeList";
 import FacebookCircularProgress from "../../Common/CircularProgress.tsx";
 import { SecondaryButton } from "../../Common/StyledComponents.tsx";
@@ -52,6 +52,7 @@ const StyledListItemIcon = styled(ListItemIcon)(() => ({
 }));
 
 const Home = () => {
+  const release = useAppSelector((s) => s.siteConfig.basic.config.product_release);
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
   const [summary, setSummary] = useState<HomepageSummary | undefined>();
@@ -304,10 +305,10 @@ const Home = () => {
           <Grid item xs={12} md={5} lg={4}>
             <StyledPaper sx={{ p: 0 }}>
               <Box sx={{ p: 3, display: "flex", alignItems: "center" }}>
-                <Box component={"img"} sx={{ width: 52 }} alt="OpenPDrive" src={"/static/img/logo192.png"} />
+                <Box component={"img"} sx={{ width: 52 }} alt="OpenPDrive" src={"/static/img/openpdrive-192.png"} />
                 <Box sx={{ ml: 2 }}>
                   <Typography variant={"h5"} fontWeight={600}>
-                    OpenPDrive-1.3.0
+                    OpenPDrive {release}
                   </Typography>
                   <Typography variant={"subtitle2"} color={"text.secondary"}>
                     （Powered by Cloudreve）

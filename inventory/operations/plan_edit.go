@@ -52,7 +52,7 @@ func (s Store) EditPlan(ctx context.Context, id int64, p Plan, def int) error {
 			}
 			_, err = t.DB.ExecContext(ctx, t.bind("UPDATE opd_group_plans SET gid=?,monthly=?,yearly=? WHERE plan_id=?"), p.GroupID, p.Monthly, p.Yearly, id)
 		case cents > 0:
-			if p.Cents < 1 || p.Cents > 99999999 || p.GB < 1 || p.GB > 1048576 || p.Points != 0 || p.GroupID != 0 || p.Monthly != 0 || p.Yearly != 0 {
+			if p.MonthlyCents != 0 || p.YearlyCents != 0 || p.QuotaCents != 0 || p.Cents < 1 || p.Cents > 99999999 || p.GB < 1 || p.GB > 1048576 || p.Points != 0 || p.GroupID != 0 || p.Monthly != 0 || p.Yearly != 0 {
 				return ErrConflict
 			}
 		default:
@@ -62,6 +62,9 @@ func (s Store) EditPlan(ctx context.Context, id int64, p Plan, def int) error {
 			_, err = t.DB.ExecContext(ctx, t.bind("UPDATE opd_quota_plans SET points=? WHERE plan_id=?"), p.Points, id)
 		}
 		if err != nil {
+			return err
+		}
+		if err = t.savePrices(ctx, id, p); err != nil {
 			return err
 		}
 		_, err = t.DB.ExecContext(ctx, t.bind("UPDATE disk_plans SET title=?,gb=?,cents=?,instructions=? WHERE id=? AND active=1"), p.Title, p.GB, p.Cents, p.Instructions, id)

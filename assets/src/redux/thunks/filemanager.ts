@@ -58,6 +58,7 @@ import { AppThunk } from "../store.ts";
 import { promiseId } from "./dialog.ts";
 import { deleteFile, openFile, openFileContextMenu } from "./file.ts";
 import { queueLoadShareInfo } from "./share.ts";
+import { ensureViewerSettings } from "./site.ts";
 import { openViewer } from "./viewer.ts";
 
 export function setTargetPath(index: number, path: string): AppThunk {
@@ -155,10 +156,10 @@ export function checkOpenViewerQuery(index: number): AppThunk {
 
     const { files: list, pagination } = getState().fileManager[index]?.list ?? {};
     if (list) {
-      debugger;
-      // Find readme file from highest to lowest priority
       const found = list.find((file) => file.id === fileId || file.path === fileId);
       if (found) {
+        if (viewer && !(await dispatch(ensureViewerSettings()))) return;
+        if (getState().fileManager[index]?.list?.files !== list) return;
         if (viewer && ViewersByID[viewer]) {
           dispatch(openViewer(found, ViewersByID[viewer], parseInt(size ?? "0"), version ?? undefined, true));
         } else {

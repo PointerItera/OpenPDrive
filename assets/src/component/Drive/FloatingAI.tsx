@@ -70,7 +70,7 @@ export default function FloatingAI() {
           <Box sx={{ position: "relative", width: size, height: size }}>
             <ButtonBase
               ref={launcher}
-              aria-label="打开指向 AI"
+              aria-label="打开AI 助手"
               aria-expanded={open}
               aria-haspopup="dialog"
               disableRipple
@@ -159,7 +159,7 @@ export default function FloatingAI() {
           <Fade in={open && visible} timeout={160}>
             <Box
               role="dialog"
-              aria-label="指向 AI 助手"
+              aria-label="AI 助手"
               sx={{
                 position: "fixed",
                 top,

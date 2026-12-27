@@ -1,0 +1,22 @@
+<svg viewBox="0 0 620 284" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="trail"><stop stop-color="#468dfb" stop-opacity="0"/><stop offset=".35" stop-color="#3081ff" stop-opacity=".55"/><stop offset="1" stop-color="#286ff7"/></linearGradient>
+  <linearGradient id="upper" x1="220" y1="104" x2="440" y2="39" gradientUnits="userSpaceOnUse"><stop stop-color="#2674ec"/><stop offset=".34" stop-color="#58adff"/><stop offset="1" stop-color="#a1e7ff"/></linearGradient>
+  <linearGradient id="back" x1="320" y1="180" x2="455" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#1a58d2"/><stop offset=".5" stop-color="#348dfe"/><stop offset="1" stop-color="#97d9ff"/></linearGradient>
+  <linearGradient id="fold" x1="318" y1="151" x2="351" y2="176" gradientUnits="userSpaceOnUse"><stop stop-color="#1338a7"/><stop offset=".58" stop-color="#082e8c"/><stop offset="1" stop-color="#1669ff"/></linearGradient>
+  <linearGradient id="wing" x1="351" y1="89" x2="428" y2="188" gradientUnits="userSpaceOnUse"><stop stop-color="#c6efff"/><stop offset=".21" stop-color="#7dc7ff"/><stop offset=".58" stop-color="#2a8cff"/><stop offset="1" stop-color="#0752ec"/></linearGradient>
+  <linearGradient id="glow" x1="0" x2="1" y1="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <filter id="planeShadow" x="-40%" width="190%" y="-40%" height="200%"><feDropShadow dx="1" dy="13" stdDeviation="10" flood-color="#1961db" flood-opacity=".21"/></filter>
+ </defs>
+ <path d="M0 253C87 218 219 241 203 183C193 146 136 164 155 200C175 238 245 185 293 155" stroke="url(#trail)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="6 8"/>
+ <g filter="url(#planeShadow)">
+  <path d="M219 94Q212 91 222 89L470 39Q478 37 470 43L311 134Z" fill="url(#upper)"/>
+  <path d="M311 132L473 39L336 203Q333 206 332 201Z" fill="url(#back)"/>
+  <path d="M333 204L343 149L400 164Z" fill="url(#fold)"/>
+  <path d="M343 149L471 40Q476 36 474 44L427 191Q425 198 419 195Z" fill="url(#wing)"/>
+  <path d="M219 90L469 39M312 132L470 40M343 149L471 40M343 149L423 195" stroke="url(#glow)" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M222 94L311 132L333 202" stroke="#1950cb" stroke-opacity=".23" stroke-width="1.2"/>
+ </g>
+ <path d="M263 55l30-9m209 64 31-24m-60 53 13-11M240 130l31-4" stroke="white" opacity=".75" stroke-width="2" stroke-linecap="round"/>
+ <g fill="#fff"><path d="M163 75q1 11 11 12-10 1-11 12-1-11-11-12 10-1 11-12ZM516 55q1 9 9 10-8 1-9 10-1-9-9-10 8-1 9-10ZM475 184q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9Z"/><circle cx="224" cy="39" r="3"/><circle cx="193" cy="106" r="2"/><circle cx="488" cy="162" r="2.5"/></g>
+</svg>

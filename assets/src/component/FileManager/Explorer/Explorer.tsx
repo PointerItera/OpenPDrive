@@ -1,4 +1,4 @@
-import { Box, useMediaQuery, useTheme } from "@mui/material";
+import { Alert, Box, Button, useMediaQuery, useTheme } from "@mui/material";
 import React, { RefCallback, useCallback, useContext, useEffect, useMemo } from "react";
 import { CSSTransition, SwitchTransition } from "react-transition-group";
 import { useAreaSelection } from "../../../hooks/areaSelection.ts";
@@ -54,7 +54,8 @@ const Explorer = () => {
   const error = useAppSelector((state) => state.fileManager[fmIndex].error);
   const showError = useAppSelector((state) => state.fileManager[fmIndex].showError);
   const singleFileView = useAppSelector((state) => state.fileManager[fmIndex].list?.single_file_view);
-  const explorerConfigLoading = useAppSelector((state) => state.siteConfig.explorer.loaded);
+  const configFailed = useAppSelector((state) => state.siteConfig.explorer.loaded === ConfigLoadState.Failed);
+  const [retrying, setRetrying] = React.useState(false);
   const files = useAppSelector((state) => state.fileManager[fmIndex].list?.files);
   const recursion_limit_reached = useAppSelector((state) => state.fileManager[fmIndex].list?.recursion_limit_reached);
   const layout = useAppSelector((state) => state.fileManager[fmIndex].layout);
@@ -68,7 +69,7 @@ const Explorer = () => {
   const index = useMemo(() => {
     if (showError) {
       return ExplorerPage.Error;
-    } else if (loading || explorerConfigLoading == ConfigLoadState.NotLoaded) {
+    } else if (loading) {
       return ExplorerPage.Loading;
     } else {
       if (files?.length === 0) {
@@ -90,7 +91,7 @@ const Explorer = () => {
           return ExplorerPage.GridView;
       }
     }
-  }, [loading, showError, explorerConfigLoading, singleFileView, fmIndex, files?.length, layout]);
+  }, [loading, showError, singleFileView, fmIndex, files?.length, layout]);
 
   const enableAreaSelection = index == ExplorerPage.GridView;
 
@@ -119,6 +120,24 @@ const Explorer = () => {
       onMouseUp={isMobile || isTouch ? undefined : handleMouseUp}
       onMouseMove={isMobile || isTouch ? undefined : handleMouseMove}
     >
+      {configFailed && (
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                void dispatch(loadSiteConfig("explorer")).finally(() => setRetrying(false));
+              }}
+            >
+              {retrying ? "加载中…" : "重试"}
+            </Button>
+          }
+        >
+          暂时无法加载文件预览设置，仍可浏览和下载文件。
+        </Alert>
+      )}
       <SwitchTransition>
         <CSSTransition
           timeout={500}

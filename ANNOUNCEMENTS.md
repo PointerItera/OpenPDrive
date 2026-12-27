@@ -1,3 +1,11 @@
+### OpenPDrive 2.0.0 · 每日签到，云端见
+
+首页新增动态古诗和每日签到。登录后每天可领一次积分，默认随机发放 1～5 积分。站长可在「OpenPDrive 控制台 → 积分管理」调整奖励范围或关闭签到。
+
+新版还支持邀请奖励、赞助榜、个性化文件夹、商店双渠道定价和新上传自动分流。升级前请备份数据库、配置和 data 目录。
+
+[下载 2.0.0](https://github.com/PointerItera/OpenPDrive/releases/tag/v2.0.0) · [升级说明](https://github.com/PointerItera/OpenPDrive/blob/v2.0.0/docs/2.0.md)
+
 ### OpenPDrive 1.3.0 · 分享审核与直链流量商店
 
 管理员可在「OpenPDrive 控制台 → 分享与直链」审核文件、撤回结论、设置直链流量包。文件版本或目录内容变更后需要重新审核。审核和计费默认关闭，建议先处理存量分享。

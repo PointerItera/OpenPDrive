@@ -1,22 +1,22 @@
-import { Box, ButtonBase, darken, lighten, styled } from "@mui/material";
+import { Box, ButtonBase, alpha, styled } from "@mui/material";
 import * as React from "react";
 import { NoWrapTypography } from "../../Common/StyledComponents.tsx";
 
 const StyledButtonBase = styled(ButtonBase)<{
   active?: boolean;
 }>(({ theme, active }) => ({
-  borderRadius: "90px",
+  borderRadius: "11px",
   display: "flex",
   justifyContent: "left",
   alignItems: "initial",
   width: "100%",
-  backgroundColor: active
-    ? `${
-        theme.palette.mode == "light"
-          ? lighten(theme.palette.primary.main, 0.7)
-          : darken(theme.palette.primary.main, 0.7)
-      }!important`
-    : "initial",
+  color: active ? theme.palette.primary.main : theme.palette.text.primary,
+  backgroundColor: active ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.19 : 0.1) : "initial",
+  ...(active && {
+    "& .MuiSvgIcon-root": { color: theme.palette.primary.main },
+    "& .MuiTypography-root": { fontWeight: 600 },
+  }),
+  "&:focus-visible": { outline: "2px solid " + theme.palette.primary.main, outlineOffset: -2 },
   transition:
     "background-color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,box-shadow 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,border 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms",
 }));
@@ -26,7 +26,7 @@ export interface SideNavItemBaseProps {
   [key: string]: any;
 }
 export const SideNavItemBase = React.forwardRef(
-  ({ active, ...rest }: SideNavItemBaseProps, ref: React.Ref<HTMLElement>) => {
+  ({ active, ...rest }: SideNavItemBaseProps, ref: React.Ref<HTMLButtonElement>) => {
     return <StyledButtonBase active={active} {...rest} ref={ref} />;
   },
 );
@@ -37,7 +37,8 @@ const StyledSideNavItem = styled(SideNavItemBase)<{ level?: number }>(({ theme, 
   },
   padding: "4px",
   paddingLeft: `${28 + (level ?? 0) * 16}px`,
-  height: "32px",
+  height: "36px",
+  "@media(max-height:800px)": { height: "32px" },
   display: "flex",
   alignItems: "center",
 }));
@@ -50,7 +51,7 @@ export interface SideNavItemProps extends SideNavItemBaseProps {
 }
 
 const SideNavItem = React.forwardRef(
-  ({ icon, label, level, sx, ...rest }: SideNavItemProps, ref: React.Ref<HTMLElement>) => {
+  ({ icon, label, level, sx, ...rest }: SideNavItemProps, ref: React.Ref<HTMLButtonElement>) => {
     return (
       <StyledSideNavItem
         level={level}

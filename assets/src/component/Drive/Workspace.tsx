@@ -1,4 +1,5 @@
 import { SpeedWallet } from "./Speed";
+import { ReferralPanel } from "./Referrals";
 import { useState } from "react";
 import {
   Alert,
@@ -24,9 +25,11 @@ export function Credits() {
   const api = useAPI(),
     v = state.value;
   return (
-    <Shell title="我的积分" tabs={["余额与充值", "收支明细"]}>
+    <Shell title="我的积分" tabs={["余额与充值", "收支明细", "邀请好友"]}>
       {(tab) =>
-        !v ? (
+        tab === 2 ? (
+          <ReferralPanel />
+        ) : !v ? (
           <Wait state={state} />
         ) : tab ? (
           <Ledger items={v.ledger} />

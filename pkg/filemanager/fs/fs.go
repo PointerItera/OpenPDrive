@@ -616,6 +616,7 @@ type WriteMode int
 const (
 	ModeNone      WriteMode = 0x00000
 	ModeOverwrite WriteMode = 0x00001
+	ModeWebDAV    WriteMode = 0x00002
 	// Deprecated
 	ModeNop WriteMode = 0x00004
 )

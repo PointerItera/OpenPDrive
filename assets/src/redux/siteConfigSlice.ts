@@ -119,6 +119,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 export const isSiteConfig = (value: unknown, section: string): value is SiteConfig => {
   if (!isObject(value)) return false;
+  if (section === "login") {
+    // False flags can all be omitted by the server.
+    return Object.entries(value).every(([key, field]) =>
+      ["tos_url", "privacy_policy_url"].includes(key)
+        ? typeof field === "string"
+        : ["login_captcha", "reg_captcha", "forget_captcha", "authn", "register_enabled"].includes(key) &&
+          typeof field === "boolean",
+    );
+  }
   if (section === "basic") {
     if (typeof value.title !== "string" && typeof value.instance_id !== "string") return false;
     if (
@@ -155,12 +164,23 @@ export const isSiteConfig = (value: unknown, section: string): value is SiteConf
 
 const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
   Object.entries(initial).forEach(([key, _value]) => {
-    const cacheContent = localStorage.getItem(`siteConfigCache_${key}`);
-    if (cacheContent == null) {
-      return;
+    if (key === "login") {
+      const inline = document.getElementById("opd-login-config")?.textContent;
+      if (inline) {
+        try {
+          const login: unknown = JSON.parse(inline);
+          if (isSiteConfig(login, key)) {
+            initial.login = { config: login, loaded: ConfigLoadState.CacheHit };
+            return;
+          }
+        } catch {
+          // Static previews and older backends may serve the placeholder unchanged.
+        }
+      }
     }
-
     try {
+      const cacheContent = localStorage.getItem(`siteConfigCache_${key}`);
+      if (cacheContent == null) return;
       const configCache: unknown = JSON.parse(cacheContent);
       if (!isSiteConfig(configCache, key)) {
         localStorage.removeItem(`siteConfigCache_${key}`);
@@ -173,15 +193,8 @@ const loadSiteConfigCache = (initial: SiteConfigSlice): SiteConfigSlice => {
         initial[key].typed = typed;
       }
     } catch {
-      localStorage.removeItem(`siteConfigCache_${key}`);
+      // The live request still supplies settings when browser storage is unavailable.
     }
-
-    // // 检查是否有path参数
-    // const url = new URL(window.location.href);
-    // const c = url.searchParams.get("path");
-    // rawStore.navigator.path = c === null ? "/" : c;
-    // // 初始化用户个性配置
-    // rawStore.siteConfig = initUserConfig(rawStore.siteConfig);
   });
 
   // 更改站点标题

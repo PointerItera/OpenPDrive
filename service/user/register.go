@@ -11,6 +11,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/user"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
@@ -24,9 +25,10 @@ type RegisterParameterCtx struct{}
 
 // UserRegisterService 管理用户注册的服务
 type UserRegisterService struct {
-	UserName string `form:"email" json:"email" binding:"required,email"`
-	Password string `form:"password" json:"password" binding:"required,min=6,max=128"`
-	Language string `form:"language" json:"language"`
+	UserName   string `form:"email" json:"email" binding:"required,email"`
+	Password   string `form:"password" json:"password" binding:"required,min=6,max=128"`
+	Language   string `form:"language" json:"language"`
+	InviteCode string `form:"invite_code" json:"invite_code" binding:"max=32"`
 }
 
 // Register 新用户注册
@@ -75,6 +77,20 @@ func (service *UserRegisterService) Register(c *gin.Context) serializer.Response
 		return serializer.DBErr(c, "Failed to insert user row", err)
 	}
 
+	if code := strings.TrimSpace(service.InviteCode); code != "" && !isReRegistration {
+		if !isEmailRequired {
+			_ = inventory.Rollback(tx)
+			return serializer.ParamErr(c, operations.ErrReferral.Error(), nil)
+		}
+		store := operations.Store{DB: uc.GetClient(), Dialect: dep.ConfigProvider().Database().Type}
+		if err := store.BindReferralTx(c, expectedUser.ID, code); err != nil {
+			_ = inventory.Rollback(tx)
+			if errors.Is(err, operations.ErrReferral) {
+				return serializer.ParamErr(c, err.Error(), nil)
+			}
+			return serializer.DBErr(c, "Failed to register invitation", err)
+		}
+	}
 	if err := inventory.Commit(tx); err != nil {
 		return serializer.DBErr(c, "Failed to commit user row", err)
 	}
@@ -150,14 +166,27 @@ func ActivateUser(c *gin.Context) serializer.Response {
 	}
 
 	// 激活用户
-	activeUser, err := userClient.Activate(c, inactiveUser)
+	uc, tx, _, err := inventory.WithTx(c, userClient)
 	if err != nil {
+		return serializer.DBErr(c, "Failed to start transaction", err)
+	}
+	activeUser, err := uc.Activate(c, inactiveUser)
+	if err != nil {
+		_ = inventory.Rollback(tx)
 		if ent.IsNotFound(err) {
 			return serializer.ErrWithDetails(c, serializer.CodeInvalidSign, invalidLinkMessage, nil)
 		}
 		return serializer.DBErr(c, "Failed to update user", err)
 	}
 
+	store := operations.Store{DB: uc.GetClient(), Dialect: dep.ConfigProvider().Database().Type}
+	if err := store.SettleReferralTx(c, activeUser.ID, time.Now()); err != nil {
+		_ = inventory.Rollback(tx)
+		return serializer.DBErr(c, "Failed to settle invitation", err)
+	}
+	if err := inventory.Commit(tx); err != nil {
+		return serializer.DBErr(c, "Failed to commit activation", err)
+	}
 	util.WithValue(c, inventory.UserCtx{}, activeUser)
 	return serializer.Response{Data: BuildUser(activeUser, dep.HashIDEncoder())}
 }

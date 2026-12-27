@@ -3,6 +3,7 @@ import { FileResponse, FileType, Metadata, NavigatorCapability } from "../../../
 import { GroupPermission } from "../../../api/user.ts";
 import { defaultPath } from "../../../hooks/useNavigation.tsx";
 import { ContextMenuTypes } from "../../../redux/fileManagerSlice.ts";
+import { useAppSelector } from "../../../redux/hooks.ts";
 import { Viewers, ViewersByID } from "../../../redux/siteConfigSlice.ts";
 import { ExpandedViewerSetting } from "../../../redux/thunks/viewer.ts";
 import SessionManager from "../../../session";
@@ -315,9 +316,10 @@ export const getActionOpt = (
 };
 
 const useActionDisplayOpt = (targets: FileResponse[], type?: string, parent?: FileResponse, fmIndex: number = 0) => {
+  const settings = useAppSelector((state) => state.siteConfig.explorer.config);
   const opt = useMemo(() => {
     return getActionOpt(targets, Viewers, type, parent, fmIndex);
-  }, [targets, type, parent, fmIndex]);
+  }, [targets, type, parent, fmIndex, settings]);
 
   return opt;
 };

@@ -76,6 +76,7 @@ type EntitySourceOption interface {
 }
 
 type EntitySourceOptions struct {
+	WebDAV             bool
 	SpeedLimit         int64
 	Expire             *time.Time
 	IsDownload         bool
@@ -95,7 +96,15 @@ type EntityUrl struct {
 
 type EntitySourceOptionFunc func(any)
 
-// WithSpeedLimit set speed limit for file source (if supported)
+// WithWebDAV keeps S3 reads on the authenticated DAV endpoint. Some clients
+// cannot follow a cross-origin redirect to a presigned object URL.
+func WithWebDAV() EntitySourceOption {
+	return EntitySourceOptionFunc(func(option any) {
+		option.(*EntitySourceOptions).WebDAV = true
+	})
+}
+
+// WithSpeedLimit sets the speed limit for the file source (if supported).
 func WithSpeedLimit(limit int64) EntitySourceOption {
 	return EntitySourceOptionFunc(func(option any) {
 		option.(*EntitySourceOptions).SpeedLimit = limit
@@ -334,20 +343,20 @@ func (f *entitySource) Serve(w http.ResponseWriter, r *http.Request, opts ...Ent
 			WithMethod(upstreamMethod),
 		)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "Cannot generate storage URL", http.StatusBadGateway)
 			return
 		}
 
 		target, err := url.Parse(u.Url)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "Invalid storage URL", http.StatusBadGateway)
 			return
 		}
 
 		start := time.Now()
 		proxy := &httputil.ReverseProxy{
 			Director: func(request *http.Request) {
-				if request.Method != upstreamMethod {
+				if request.Method != upstreamMethod || f.o.WebDAV {
 					request.Method = upstreamMethod
 					request.Body = nil
 					request.GetBody = nil
@@ -361,11 +370,42 @@ func (f *entitySource) Serve(w http.ResponseWriter, r *http.Request, opts ...Ent
 				request.URL.RawQuery = target.RawQuery
 				request.Host = target.Host
 				request.Header.Del("Authorization")
+				if f.o.WebDAV {
+					// DAV ETags are evaluated locally. Only pass the validated range
+					// to storage, never cookies, locks or client credentials.
+					request.Header = http.Header{"Accept-Encoding": {"identity"}, "X-Forwarded-For": nil}
+					request.Trailer = nil
+					if rangeReq != "" {
+						request.Header.Set("Range", rangeReq)
+					}
+				}
 			},
 			ModifyResponse: func(response *http.Response) error {
 				response.Header.Del("ETag")
 				response.Header.Del("Content-Disposition")
 				response.Header.Del("Cache-Control")
+				if f.o.WebDAV {
+					// Do not expose storage metadata, redirect targets or upstream CORS.
+					headers := make(http.Header)
+					for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "Content-Encoding"} {
+						if value := response.Header.Get(name); value != "" {
+							headers.Set(name, value)
+						}
+					}
+					response.Header = headers
+					response.Trailer = nil
+					if response.StatusCode >= 300 {
+						response.Body.Close()
+						response.Body = http.NoBody
+						response.ContentLength = 0
+						response.Header.Set("Content-Length", "0")
+						response.Header.Del("Content-Encoding")
+						if response.StatusCode != http.StatusRequestedRangeNotSatisfiable && response.StatusCode != http.StatusNotFound {
+							f.l.Warning("WebDAV storage read failed: status=%d", response.StatusCode)
+							response.StatusCode = http.StatusBadGateway
+						}
+					}
+				}
 
 				// If the response is successful, decrypt the body if needed
 				if response.StatusCode >= 200 && response.StatusCode < 300 && response.Request.Method != http.MethodHead {
@@ -385,14 +425,14 @@ func (f *entitySource) Serve(w http.ResponseWriter, r *http.Request, opts ...Ent
 					response.StatusCode,
 					response.Request.Method,
 					request.LocalIP,
-					response.Request.URL.String(),
+					response.Request.URL.Scheme+"://"+response.Request.URL.Host,
 					"",
 					start,
 				)
 				return nil
 			},
 			ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
-				f.l.Error("Reverse proxy error in %q: %s", request.URL.String(), err)
+				f.l.Error("Reverse proxy error for storage host %q: %T", target.Host, err)
 				writer.WriteHeader(http.StatusBadGateway)
 				writer.Write([]byte("[Cloudreve] Bad Gateway"))
 			},
@@ -606,7 +646,7 @@ func (f *entitySource) ShouldInternalProxy(opts ...EntitySourceOption) bool {
 	}
 	handlerCapability := f.handler.Capabilities()
 	return f.e.ID() == 0 || handlerCapability.StaticFeatures.Enabled(int(driver.HandlerCapabilityProxyRequired)) ||
-		(f.policy.Settings.InternalProxy || f.e.Encrypted()) && !f.o.NoInternalProxy
+		(f.policy.Settings.InternalProxy || f.e.Encrypted() || (f.o.WebDAV && f.policy.Type == types.PolicyTypeS3)) && !f.o.NoInternalProxy
 }
 
 func (f *entitySource) Url(ctx context.Context, opts ...EntitySourceOption) (*EntityUrl, error) {

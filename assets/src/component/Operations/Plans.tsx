@@ -12,6 +12,9 @@ import {
   LinearProgress,
   MenuItem,
   Paper,
+  Radio,
+  RadioGroup,
+  FormControlLabel,
   Stack,
   TextField,
   Typography,
@@ -24,7 +27,8 @@ import { enqueueSnackbar } from "notistack";
 import { send } from "../../api/request";
 import { useAppDispatch } from "../../redux/hooks";
 import { updateSiteConfig } from "../../redux/thunks/site";
-import { money } from "./Records";
+import { amount, money, PlanPrice, quote, type PrimaryPrice } from "./PlanPrice";
+import { submitForm, type Checkout } from "../Drive/Speed";
 
 type Group = { id: number; name: string; capacity: number };
 type Plan = {
@@ -38,6 +42,11 @@ type Plan = {
   group_id: number;
   group_name: string;
   capacity: number;
+  monthly_cents: number;
+  yearly_cents: number;
+  quota_cents: number;
+  primary_price?: PrimaryPrice;
+  channel?: string;
   monthly: number;
   yearly: number;
 };
@@ -50,11 +59,12 @@ export type Member = {
   can_buy: boolean;
   membership: { group_id: number; group_name: string; expires_ms: number };
 };
-const amount = (v: number) => v.toLocaleString("zh-CN") + " 积分";
 const capacity = (v: number) =>
   v > 0 ? (v / 1073741824).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " GB" : "容量按用户组设置";
 const time = (v: number) => new Date(v).toLocaleString("zh-CN", { hour12: false });
 const validPrice = (v: string) => !v || /^[1-9]\d{0,7}$/.test(v);
+const cents = (v: string) => (/^\d{1,6}(\.\d{1,2})?$/.test(v) ? Math.round(Number(v) * 100) : 0);
+const asYuan = (v: number) => (v ? (v / 100).toFixed(2) : "");
 export function PlanPanel({
   member,
   personal,
@@ -83,6 +93,10 @@ export function PlanPanel({
   const [pack, setPack] = useState(false);
   const [gb, setGb] = useState("");
   const [cost, setCost] = useState("");
+  const [monthYuan, setMonthYuan] = useState(""),
+    [yearYuan, setYearYuan] = useState(""),
+    [packYuan, setPackYuan] = useState("");
+  const [method, setMethod] = useState<"points" | "api">("points");
   const [title, setTitle] = useState(""),
     [gid, setGid] = useState(""),
     [monthly, setMonthly] = useState(""),
@@ -120,18 +134,26 @@ export function PlanPanel({
       alive = false;
     };
   }, [dispatch, editorOpen, pack, revision]);
-  const validCost = legacy ? /^\d{1,6}(\.\d{1,2})?$/.test(cost) && Number(cost) > 0 : validPrice(cost);
+  const validCost = legacy ? cents(cost) > 0 : validPrice(cost);
+  const validYuan = (v: string) => !v || cents(v) > 0;
   const groupAvailable = groups?.some((g) => String(g.id) === gid);
   const valid = !!(
     title.trim() &&
     (pack
-      ? gb && cost && validPrice(gb) && Number(gb) <= 1048576 && validCost
-      : groupAvailable && validPrice(monthly) && validPrice(yearly) && (monthly || yearly))
+      ? gb && validPrice(gb) && Number(gb) <= 1048576 && validCost && validYuan(packYuan) && (cost || packYuan)
+      : groupAvailable &&
+        validPrice(monthly) &&
+        validPrice(yearly) &&
+        validYuan(monthYuan) &&
+        validYuan(yearYuan) &&
+        (monthly || yearly || monthYuan || yearYuan))
   );
   const active = member?.membership;
   const adminView = personal && GroupBS(SessionManager.currentLoginOrNull()?.user).enabled(GroupPermission.is_admin);
   const price = plan?.points || (plan ? (period === "month" ? plan.monthly : plan.yearly) : 0);
-  const insufficient = !!(personal && (plan?.group_id || plan?.points) && member && price > member.balance);
+  const onlinePrice = plan?.quota_cents || (period === "month" ? plan?.monthly_cents : plan?.yearly_cents) || 0;
+  const direct = !!onlinePrice && (!price || method === "api");
+  const insufficient = !!(personal && !direct && member && price > member.balance);
   const reset = () => {
     setPlan(undefined);
     setEditing(undefined);
@@ -139,6 +161,10 @@ export function PlanPanel({
     setTitle("");
     setGb("");
     setCost("");
+    setMonthYuan("");
+    setYearYuan("");
+    setPackYuan("");
+    setMethod("points");
     setGid("");
     setMonthly("");
     setYearly("");
@@ -151,6 +177,9 @@ export function PlanPanel({
     setTitle(p.title);
     setGb(p.gb ? String(p.gb) : "");
     setCost(p.cents ? (p.cents / 100).toFixed(2) : p.points ? String(p.points) : "");
+    setMonthYuan(asYuan(p.monthly_cents));
+    setYearYuan(asYuan(p.yearly_cents));
+    setPackYuan(asYuan(p.quota_cents));
     setGid(p.group_id ? String(p.group_id) : "");
     setMonthly(p.monthly ? String(p.monthly) : "");
     setYearly(p.yearly ? String(p.yearly) : "");
@@ -158,8 +187,10 @@ export function PlanPanel({
   };
   const choose = (p: Plan) => {
     setPlan(p);
-    setPeriod(p.monthly ? "month" : "year");
-    if (personal && (p.group_id || p.points))
+    setPeriod(p.monthly || p.monthly_cents ? "month" : "year");
+    const firstPoints = p.group_id ? (p.monthly || p.monthly_cents ? p.monthly : p.yearly) : p.points;
+    setMethod(member && member.balance < firstPoints ? "api" : "points");
+    if (personal && !p.cents)
       setKey(Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(""));
   };
   const submit = async () => {
@@ -175,8 +206,19 @@ export function PlanPanel({
               revision: editing?.revision,
               title: title.trim(),
               ...(pack
-                ? { gb: Number(gb), ...(legacy ? { cents: Math.round(Number(cost) * 100) } : { points: Number(cost) }) }
-                : { group_id: Number(gid), monthly: Number(monthly), yearly: Number(yearly) }),
+                ? {
+                    gb: Number(gb),
+                    ...(legacy
+                      ? { cents: Math.round(Number(cost) * 100) }
+                      : { points: Number(cost), quota_cents: cents(packYuan) }),
+                  }
+                : {
+                    group_id: Number(gid),
+                    monthly: Number(monthly),
+                    yearly: Number(yearly),
+                    monthly_cents: cents(monthYuan),
+                    yearly_cents: cents(yearYuan),
+                  }),
               instructions: instructions.trim(),
             },
           }),
@@ -185,6 +227,24 @@ export function PlanPanel({
       } else if (plan && !personal) {
         await dispatch(send("/admin/plans/" + plan.id, { method: "DELETE" }));
         notice = "套餐已下架";
+      } else if (plan && member && direct) {
+        const result = await dispatch(
+          send<Checkout>("/drive/speed", {
+            method: "POST",
+            data: {
+              plan_id: plan.id,
+              cycle: plan.gb ? "quota" : period,
+              request_id: key,
+              revision: plan.revision,
+              expected_expiry: member.membership.expires_ms,
+              Channel: plan.channel,
+              Cents: onlinePrice,
+            },
+          }),
+        );
+        submitForm(result);
+        reset();
+        return;
       } else if ((plan?.group_id || plan?.points) && member) {
         await dispatch(
           send("/plans/" + plan.id + "/redeem", {
@@ -267,12 +327,16 @@ export function PlanPanel({
               : "管理员可预览套餐，购买请使用普通账号。"
             : quota
               ? "暂无在售扩容包。新建套餐时选择存储配额。"
-              : "暂无在售套餐。选择用户组并设置月付或年付积分后，用户即可购买。"}
+              : "暂无在售套餐。选择用户组并设置月付或年付价格后，用户即可购买。"}
         </Alert>
       )}
       {!adminView && plans?.length === 0 && (
         <Alert severity="info">
-          {quota ? "暂无在售扩容包。" : personal ? "暂无在售套餐。" : "新建套餐后，用户可用积分购买会员或额外空间。"}
+          {quota
+            ? "暂无在售扩容包。"
+            : personal
+              ? "暂无在售套餐。"
+              : "上架套餐后，用户可按商店设置购买会员或额外空间。"}
         </Alert>
       )}
       <Box
@@ -289,11 +353,13 @@ export function PlanPanel({
           const renewing = !!p.group_id && active?.group_id === p.group_id;
           const blocked =
             personal &&
-            ((!!p.points && !member) ||
+            ((!p.cents && !member) ||
               (!!p.group_id &&
                 (!member?.can_buy || (!renewing && (!!active?.group_id || member.current_group === p.group_id)))));
-          const fee = p.monthly || p.yearly || p.points;
-          const badge = renewing ? "当前会员" : p.group_id ? p.group_name : p.points ? "长期有效" : "线下付款";
+          const hasMonth = !!(p.monthly || p.monthly_cents);
+          const fee = p.group_id ? (hasMonth ? p.monthly : p.yearly) : p.points;
+          const cash = p.group_id ? (hasMonth ? p.monthly_cents : p.yearly_cents) : p.quota_cents;
+          const badge = renewing ? "当前会员" : p.group_id ? p.group_name : !p.cents ? "长期有效" : "线下付款";
           const details =
             p.instructions
               ?.split(/\r?\n/)
@@ -301,8 +367,7 @@ export function PlanPanel({
               .filter(Boolean) ?? [];
           const benefits = p.group_id
             ? [capacity(p.capacity) + (p.capacity ? " 存储空间" : ""), ...details]
-            : ["增加 " + p.gb + " GB 存储空间", ...(p.points ? ["可叠加购买，保留当前用户组"] : []), ...details];
-          const saving = p.monthly * 12 - p.yearly;
+            : ["增加 " + p.gb + " GB 存储空间", ...(!p.cents ? ["可叠加购买，保留当前用户组"] : []), ...details];
           return (
             <Paper
               key={p.id}
@@ -330,29 +395,16 @@ export function PlanPanel({
                 <Typography variant="h6" fontWeight={600} lineHeight={1.4}>
                   {p.title}
                 </Typography>
-                <Stack direction="row" alignItems="baseline" flexWrap="wrap" gap={0.75} mt={1}>
-                  <Typography
-                    color="primary"
-                    fontWeight={700}
-                    sx={{ fontSize: 32, lineHeight: 1.25, fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {fee ? fee.toLocaleString("zh-CN") : money(p.cents)}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {p.group_id ? (p.monthly ? "积分 / 月" : "积分 / 年") : p.points ? "积分" : "一次性"}
-                  </Typography>
-                </Stack>
-                {!!p.monthly && !!p.yearly && (
-                  <Typography color="text.secondary" variant="body2" mt={0.5}>
-                    年付 {amount(p.yearly)}
-                    {saving > 0 && (
-                      <Box component="span" color="success.main">
-                        {" "}
-                        · 省 {amount(saving)}
-                      </Box>
-                    )}
-                  </Typography>
-                )}
+                <Box mt={1}>
+                  <PlanPrice
+                    primary={p.primary_price}
+                    points={fee}
+                    cents={cash || p.cents}
+                    cycle={p.group_id ? (hasMonth ? "month" : "year") : "quota"}
+                    yearlyPoints={p.yearly}
+                    yearlyCents={p.yearly_cents}
+                  />
+                </Box>
                 <Stack spacing={1} sx={{ borderTop: 1, borderColor: "divider", mt: 2.2, pt: 2 }}>
                   {benefits.map((s, i) => (
                     <Stack key={i} direction="row" alignItems="flex-start" gap={0.9}>
@@ -441,12 +493,23 @@ export function PlanPanel({
                   />
                   <TextField
                     size="small"
-                    label={legacy ? "线下价格（元）" : "所需积分"}
+                    label={legacy ? "线下价格（元）" : "所需积分（可选）"}
                     value={cost}
                     inputProps={{ inputMode: legacy ? "decimal" : "numeric", maxLength: legacy ? 9 : 8 }}
                     error={!validCost}
                     onChange={(e) => setCost(e.target.value)}
                   />
+                  {!legacy && (
+                    <TextField
+                      size="small"
+                      label="在线价格（元）"
+                      value={packYuan}
+                      onChange={(e) => setPackYuan(e.target.value)}
+                      error={!validYuan(packYuan)}
+                      inputProps={{ inputMode: "decimal", maxLength: 9 }}
+                      helperText="至少填一种价格，在线支付最多两位小数。"
+                    />
+                  )}
                 </Stack>
               ) : (
                 <>
@@ -503,11 +566,34 @@ export function PlanPanel({
                         onChange={(e) => setYearly(e.target.value)}
                       />
                     </Stack>
+                    <Stack direction="row" spacing={1.5} mt={2}>
+                      <TextField
+                        size="small"
+                        label="月付（元）"
+                        value={monthYuan}
+                        error={!validYuan(monthYuan)}
+                        onChange={(e) => setMonthYuan(e.target.value)}
+                        inputProps={{ inputMode: "decimal", maxLength: 9 }}
+                      />
+                      <TextField
+                        size="small"
+                        label="年付（元）"
+                        value={yearYuan}
+                        error={!validYuan(yearYuan)}
+                        onChange={(e) => setYearYuan(e.target.value)}
+                        inputProps={{ inputMode: "decimal", maxLength: 9 }}
+                      />
+                    </Stack>
                     <Typography variant="caption" color="text.secondary">
-                      至少填一项正整数。留空的周期不出售。
+                      至少填一项，留空表示不提供该方式或周期。积分填正整数，金额最多两位小数。
                     </Typography>
                   </Box>
                 </>
+              )}
+              {!legacy && (
+                <Typography variant="caption" color="text.secondary">
+                  商店将按「控制台 → 在线支付」的全局支付方式过滤价格，没有可用价格的套餐会隐藏。
+                </Typography>
               )}
               <TextField
                 multiline
@@ -532,42 +618,44 @@ export function PlanPanel({
                   {plan.title} ·{" "}
                   {plan.group_id
                     ? plan.group_name
-                    : plan.gb + " GB · " + (plan.points ? amount(plan.points) : money(plan.cents))}
+                    : plan.gb +
+                      " GB · " +
+                      (plan.cents ? money(plan.cents) : quote(plan.points, plan.quota_cents, plan.primary_price))}
                 </Typography>
                 {!personal ? (
                   <Typography>停止接受新订单，已有订单和会员权益继续有效。</Typography>
-                ) : plan.group_id || plan.points ? (
+                ) : !plan.cents ? (
                   <>
                     {!!plan.instructions && (
                       <Typography variant="body2" sx={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}>
                         {plan.instructions}
                       </Typography>
                     )}
-                    {plan.points ? (
+                    {plan.gb ? (
                       <Typography variant="body2">
                         支付后增加 {plan.gb} GB，长期有效。用户组和会员期限保持不变。
                       </Typography>
                     ) : (
                       <>
                         <Stack direction="row" gap={1}>
-                          {!!plan.monthly && (
+                          {!!(plan.monthly || plan.monthly_cents) && (
                             <Button
                               fullWidth
                               variant={period === "month" ? "contained" : "outlined"}
                               onClick={() => setPeriod("month")}
                               disabled={busy}
                             >
-                              月付 · {amount(plan.monthly)}
+                              月付
                             </Button>
                           )}
-                          {!!plan.yearly && (
+                          {!!(plan.yearly || plan.yearly_cents) && (
                             <Button
                               fullWidth
                               variant={period === "year" ? "contained" : "outlined"}
                               onClick={() => setPeriod("year")}
                               disabled={busy}
                             >
-                              年付 · {amount(plan.yearly)}
+                              年付
                             </Button>
                           )}
                         </Stack>
@@ -577,7 +665,63 @@ export function PlanPanel({
                         </Typography>
                       </>
                     )}
-                    {insufficient ? (
+                    <RadioGroup
+                      aria-label="支付方式"
+                      sx={{ gap: 1 }}
+                      value={direct ? "api" : "points"}
+                      onChange={(e) => setMethod(e.target.value === "api" ? "api" : "points")}
+                    >
+                      {(
+                        [
+                          ["points", "积分支付", price && amount(price)],
+                          ["api", "在线支付", onlinePrice && money(onlinePrice)],
+                        ] as const
+                      ).map(([key, label, value]) => {
+                        if (!value) return null;
+                        const selected = direct === (key === "api");
+                        return (
+                          <FormControlLabel
+                            key={key}
+                            value={key}
+                            disabled={busy}
+                            control={<Radio size="small" />}
+                            sx={{
+                              m: 0,
+                              py: 0.6,
+                              pl: 0.3,
+                              pr: 1.8,
+                              border: 1,
+                              borderRadius: "12px",
+                              borderColor: selected ? "primary.main" : "divider",
+                              bgcolor: selected ? "action.selected" : undefined,
+                              "& .MuiFormControlLabel-label": { flex: 1 },
+                              "&:hover": { borderColor: "primary.main" },
+                            }}
+                            label={
+                              <Stack
+                                direction="row"
+                                alignItems="center"
+                                justifyContent="space-between"
+                                gap={1}
+                                flexWrap="wrap"
+                              >
+                                <Typography variant="body2">{label}</Typography>
+                                <Typography
+                                  fontWeight={600}
+                                  fontSize={15}
+                                  color={selected ? "primary" : "text.primary"}
+                                >
+                                  {value}
+                                </Typography>
+                              </Stack>
+                            }
+                          />
+                        );
+                      })}
+                    </RadioGroup>
+                    {direct ? (
+                      <Alert severity="info">前往收银台直接付款，不扣积分。付款后可在「我的订单」查看状态。</Alert>
+                    ) : insufficient ? (
                       <Alert severity="warning">积分不足，还差 {amount(price - (member?.balance ?? 0))}。</Alert>
                     ) : (
                       <Typography>支付后余额 {amount((member?.balance ?? 0) - price)}</Typography>
@@ -614,9 +758,11 @@ export function PlanPanel({
                   ? "上架套餐"
                   : !personal
                     ? "确认下架"
-                    : plan?.group_id || plan?.points
-                      ? "支付 " + amount(price)
-                      : "提交订单"}
+                    : direct
+                      ? "去支付 " + money(onlinePrice)
+                      : plan?.group_id || plan?.points
+                        ? "支付 " + amount(price)
+                        : "提交订单"}
             </Button>
           )}
         </DialogActions>

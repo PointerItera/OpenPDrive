@@ -11,6 +11,8 @@ node_modules
 dist
 # same build output folder as fe v3
 build
+# MiSans web fonts are supplied locally by the site operator.
+/src/fonts/MiSans-*.woff2
 dist-ssr
 dev-dist
 *.local

@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"path"
 	"path/filepath"
 	"strings"
@@ -257,6 +258,12 @@ func (m *manager) compressFileToArchive(ctx context.Context, parent string, file
 
 }
 
+// IsArchiveDirectory checks the original name before FormSlash removes the
+// trailing separator. Some Windows ZIP writers omit the directory attribute.
+func IsArchiveDirectory(name string, info iofs.FileInfo) bool {
+	return info.IsDir() || (info.Size() == 0 && (strings.HasSuffix(name, "\\") || strings.HasSuffix(name, "/")))
+}
+
 func getZipFileList(ctx context.Context, file io.ReaderAt, size int64, textEncoding encoding.Encoding) ([]ArchivedFile, error) {
 	zr, err := zip.NewReader(file, size)
 	if err != nil {
@@ -286,7 +293,7 @@ func getZipFileList(ctx context.Context, file io.ReaderAt, size int64, textEncod
 			Name:        util.FormSlash(hdr.Name),
 			Size:        info.Size(),
 			UpdatedAt:   &modTime,
-			IsDirectory: info.IsDir(),
+			IsDirectory: IsArchiveDirectory(hdr.Name, info),
 		})
 	}
 	return fileList, nil
@@ -306,12 +313,12 @@ func get7zFileList(ctx context.Context, file io.ReaderAt, size int64, extEncodin
 			Name:        util.FormSlash(f.Name),
 			Size:        info.Size(),
 			UpdatedAt:   &modTime,
-			IsDirectory: info.IsDir(),
+			IsDirectory: IsArchiveDirectory(f.Name, info),
 		})
 	}
 	return fileList, nil
 }
 
 func getArchiveListCacheKey(entity int, encoding string) string {
-	return fmt.Sprintf("archive_list_%d_%s", entity, encoding)
+	return fmt.Sprintf("archive_list_v2_%d_%s", entity, encoding)
 }

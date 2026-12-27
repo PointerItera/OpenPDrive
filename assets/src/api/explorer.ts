@@ -167,6 +167,7 @@ export const Metadata = {
   share_owner: "sys:shared_owner",
   upload_session_id: "sys:upload_session_id",
   icon_color: "customize:icon_color",
+  folder_mark: "customize:folder_mark",
   emoji: "customize:emoji",
   live_photo: "customize:live_photo",
   tag_prefix: "tag:",

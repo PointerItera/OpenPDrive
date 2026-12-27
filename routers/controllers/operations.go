@@ -75,7 +75,31 @@ func OperationsList(kind string, personal bool) gin.HandlerFunc {
 		opsResult(c, page, err)
 	}
 }
+
+// Never expose an unavailable method to the storefront. The POST handlers
+// independently enforce these rules, including stale or cached storefronts.
+func (g speedConfig) storefront(p operations.Plan) (operations.Plan, bool) {
+	if p.Cents > 0 {
+		return p, g.ShopMode == "" || g.ShopMode == "both"
+	}
+	if !g.points() {
+		p.Points, p.Monthly, p.Yearly = 0, 0, 0
+	}
+	if !g.online() {
+		p.QuotaCents, p.MonthlyCents, p.YearlyCents = 0, 0, 0
+	} else {
+		p.Channel = g.Channel
+	}
+	return p, p.Points+p.Monthly+p.Yearly+p.QuotaCents+p.MonthlyCents+p.YearlyCents > 0
+}
 func ListPlans(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	admin := strings.Contains(c.FullPath(), "/admin/")
+	config, err := speedSettings(c)
+	if err != nil && !admin {
+		driveFail(c, "无法读取商店支付设置，请联系管理员")
+		return
+	}
 	s := opsStore(c)
 	def := dependency.FromContext(c).SettingProvider().DefaultGroup(c)
 	groups, e := s.SaleGroups(c, def)
@@ -94,11 +118,19 @@ func ListPlans(c *gin.Context) {
 	}
 	out := []operations.Plan{}
 	for _, p := range plans {
+		p.PrimaryPrice = config.primaryPrice()
+		if !admin {
+			var visible bool
+			p, visible = config.storefront(p)
+			if !visible {
+				continue
+			}
+		}
 		if g, ok := valid[p.GroupID]; ok {
 			p.GroupName = g.Name
 			p.Capacity = g.Capacity
 			out = append(out, p)
-		} else if p.GroupID == 0 || strings.Contains(c.FullPath(), "/admin/") {
+		} else if p.GroupID == 0 || admin {
 			out = append(out, p)
 		}
 	}
@@ -130,6 +162,9 @@ func Membership(c *gin.Context) {
 	opsResult(c, gin.H{"extra": extra, "used": me.Storage, "total": g.MaxStorage + extra, "balance": balance, "membership": m, "can_buy": operations.CanPurchase(me), "current_group": me.GroupUsers}, e)
 }
 func RedeemPlan(c *gin.Context) {
+	if !allowPoints(c) {
+		return
+	}
 	id, ok := opsID(c)
 	if !ok {
 		return
@@ -167,6 +202,11 @@ func RetirePlan(c *gin.Context) {
 	}
 }
 func PlaceOrder(c *gin.Context) {
+	g, e := speedSettings(c)
+	if e != nil || (g.ShopMode != "" && g.ShopMode != "both") {
+		driveFail(c, "线下下单暂未开放")
+		return
+	}
 	if id, ok := opsID(c); ok {
 		var input struct {
 			Revision int64 `json:"revision"`

@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-var ErrQuota = errors.New("扩容包需填写 1 至 1048576 GB 容量及 1 至 99999999 积分，不可绑定用户组")
+var ErrQuota = errors.New("扩容包需填写 1 至 1048576 GB 容量及有效的积分或在线价格，不可绑定用户组")
 
 func validateQuota(p Plan) error {
-	if p.GroupID != 0 || p.Monthly != 0 || p.Yearly != 0 || p.Cents != 0 || p.GB < 1 || p.GB > 1048576 || p.Points < 1 || p.Points > 99999999 || strings.TrimSpace(p.Title) == "" {
+	if p.GroupID != 0 || p.Monthly != 0 || p.Yearly != 0 || p.Cents != 0 || p.GB < 1 || p.GB > 1048576 || !p.validQuotaPrices() || strings.TrimSpace(p.Title) == "" {
 		return ErrQuota
 	}
 	return nil
@@ -26,6 +26,9 @@ func (s Store) publishQuota(ctx context.Context, p Plan) error {
 		id, e := t.insertID(ctx, "INSERT INTO disk_plans(title,gb,cents,instructions,active,created_ms) VALUES(?,?,0,?,1,?)", p.Title, p.GB, p.Instructions, time.Now().UnixMilli())
 		if e != nil {
 			return e
+		}
+		if err := t.savePrices(ctx, id, p); err != nil {
+			return err
 		}
 		return t.exec(ctx, "INSERT INTO opd_quota_plans(plan_id,points) VALUES(?,?)", id, p.Points)
 	})
@@ -74,6 +77,9 @@ func (s Store) refundQuota(ctx context.Context, actor int, id int64) error {
 		}
 		if e := t.exec(ctx, "UPDATE disk_orders SET state='refunded',operator_id=?,changed_ms=? WHERE id=? AND state='paid'", actor, time.Now().UnixMilli(), id); e != nil {
 			return e
+		}
+		if points == 0 {
+			return nil
 		}
 		return t.post(ctx, uid, fmt.Sprintf("quota-refund/%d", id), fmt.Sprintf("存储配额退款 #%d", id), points, 0)
 	})

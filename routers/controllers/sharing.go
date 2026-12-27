@@ -58,6 +58,9 @@ func UserTraffic(c *gin.Context) {
 			driveFail(c, "交易编号无效")
 			return
 		}
+		if !allowPoints(c) {
+			return
+		}
 		opsResult(c, nil, s.BuyTraffic(c, uid, in.GB, in.Points, in.Request))
 		return
 	}
@@ -68,10 +71,19 @@ func UserTraffic(c *gin.Context) {
 	}
 	a, e := s.Traffic(c, uid)
 	channel := ""
+	g, err := speedSettings(c)
+	if err != nil {
+		driveFail(c, "无法读取商店设置")
+		return
+	}
+	if !g.points() {
+		p.Points = 0
+	}
+	if !g.online() {
+		p.Cents = 0
+	}
 	if p.Meter && p.Cents > 0 {
-		if g, err := speedSettings(c); err == nil && g.Enabled {
-			channel = g.Channel
-		}
+		channel = g.Channel
 	}
 	opsResult(c, gin.H{"policy": p, "account": a, "channel": channel}, e)
 }

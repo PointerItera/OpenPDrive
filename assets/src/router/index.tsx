@@ -111,6 +111,12 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: "update",
+                async lazy() {
+                  return { Component: (await import("../component/Admin/UpdateCenter")).UpdateCenter };
+                },
+              },
+              {
                 path: "drive",
                 async lazy() {
                   return { Component: (await import("../component/Drive/Gateway")).Gateway };
@@ -256,6 +262,12 @@ export const router = createBrowserRouter([
             path: "/drive",
             async lazy() {
               return { Component: (await import("../component/Drive/Workspace")).Workspace };
+            },
+          },
+          {
+            path: "/sponsors",
+            async lazy() {
+              return { Component: (await import("../component/Drive/Sponsors")).Sponsors };
             },
           },
           {

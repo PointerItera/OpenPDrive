@@ -68,6 +68,7 @@ const FileIcon = memo(
           fileType={file?.type ?? FileType.folder}
           color={"action"}
           notLoaded={notLoaded}
+          folderMark={file?.metadata?.[Metadata.folder_mark]}
           customizedColor={iconColor ?? ""}
           {...iconProps}
         />

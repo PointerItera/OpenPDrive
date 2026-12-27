@@ -51,6 +51,7 @@ import PageTitle from "../../router/PageTitle";
 import PageContainer from "../Pages/PageContainer";
 import PageHeader from "../Pages/PageHeader";
 import { PlanPanel, type Member } from "./Plans";
+import { money } from "./PlanPrice";
 
 type Kind = "orders" | "reports" | "events";
 type Row = {
@@ -64,6 +65,7 @@ type Row = {
   title: string;
   gb: number;
   group_name?: string;
+  payment_code?: string;
   cycle?: "month" | "year";
   points?: number;
   starts_ms: number;
@@ -85,6 +87,8 @@ type Row = {
 const names = { orders: "订单", reports: "滥用举报", events: "事件" };
 const labels: Record<string, string> = {
   paid: "已收款",
+  awaiting: "等待在线支付",
+  review: "已付款待核对",
   pending: "待处理",
   cancelled: "已取消",
   refunded: "已退款",
@@ -103,7 +107,7 @@ const categories: Record<string, string> = {
   admin: "管理",
 };
 const options = {
-  orders: ["pending", "paid", "cancelled", "refunded"],
+  orders: ["awaiting", "review", "pending", "paid", "cancelled", "refunded"],
   reports: ["pending", "disabled", "resolved", "dismissed"],
   events: ["success", "failed", "pending"],
 };
@@ -123,7 +127,7 @@ const badge = (kind: Kind, state: string) => (
     size="small"
     variant="outlined"
     color={
-      state === "failed" || state === "disabled"
+      state === "failed" || state === "review" || state === "disabled"
         ? "error"
         : state === "pending"
           ? "warning"
@@ -133,7 +137,6 @@ const badge = (kind: Kind, state: string) => (
     }
   />
 );
-export const money = (cents: number) => "¥" + (cents / 100).toFixed(2);
 const detailLine = (label: string, value: ReactNode) => (
   <Stack direction="row" spacing={2} sx={{ py: 0.7 }}>
     <Typography color="text.secondary" variant="body2" sx={{ minWidth: 74 }}>
@@ -170,8 +173,9 @@ function Detail({
   };
   const descriptions: Record<string, string> = {
     paid: "请先核实线下款项已到账。确认后立即增加该用户的存储额度。",
-    refunded:
-      r.points && !r.cycle
+    refunded: r.payment_code
+      ? "请先在支付平台完成原路退款。此处只登记退款，并撤销本次已发放的权益。"
+      : r.points && !r.cycle
         ? "退回本单积分并收回对应的额外容量，保留用户已有文件。"
         : r.cycle
           ? "将全额退回本单积分，并撤销本次会员期限。仅支持从最新有效订单开始退款。"
@@ -203,7 +207,7 @@ function Detail({
         ? personal
           ? ["cancelled"]
           : ["cancelled", "paid"]
-        : r.state === "paid" && !personal && (!r.cycle || r.ends_ms > Date.now())
+        : !personal && (r.state === "review" || (r.state === "paid" && (!r.cycle || r.ends_ms > Date.now())))
           ? ["refunded"]
           : []
       : kind === "reports" && r.state === "pending" && !personal
@@ -220,19 +224,28 @@ function Detail({
         {detailLine("状态", badge(kind, r.state || r.outcome))}
         {kind === "orders" && (
           <>
+            {r.payment_code && detailLine("在线支付单号", r.payment_code)}
+            {r.state === "review" && (
+              <Alert severity="warning">已收到付款，账号权益已变化，未自动发放。请联系管理员核对。</Alert>
+            )}
+            {r.state === "awaiting" && personal && (
+              <Button component={Link} to={"/wallet?payment=" + r.payment_code}>
+                核验在线支付
+              </Button>
+            )}
             {r.cycle ? (
               <>
-                {detailLine("套餐", r.title + " · " + r.group_name)}
+                {detailLine("套餐", [r.title, r.group_name].filter(Boolean).join(" · "))}
                 {detailLine("周期", r.cycle === "month" ? "月付" : "年付")}
-                {detailLine("支付积分", r.points?.toLocaleString())}
-                {detailLine("购买时段", date(r.starts_ms) + " — " + date(r.ends_ms))}
+                {r.points ? detailLine("支付积分", r.points.toLocaleString()) : detailLine("订单金额", money(r.cents))}
+                {!!r.starts_ms && detailLine("购买时段", date(r.starts_ms) + " — " + date(r.ends_ms))}
                 {r.instructions && detailLine("权益说明", r.instructions)}
               </>
             ) : (
               <>
                 {detailLine("套餐", r.title + " · " + r.gb + " GB")}
                 {r.points ? detailLine("支付积分", r.points.toLocaleString()) : detailLine("订单金额", money(r.cents))}
-                {r.instructions && detailLine(r.points ? "权益说明" : "付款说明", r.instructions)}
+                {r.instructions && detailLine(r.points || r.payment_code ? "权益说明" : "付款说明", r.instructions)}
               </>
             )}
             {r.state === "pending" && personal && (
@@ -537,7 +550,9 @@ export function Records({ kind, personal = false }: { kind: Kind; personal?: boo
                           <TableCell>
                             {r.title}
                             <Typography variant="body2" color="text.secondary">
-                              {r.cycle ? r.group_name + " · " + (r.cycle === "month" ? "月付" : "年付") : r.gb + " GB"}
+                              {r.cycle
+                                ? (r.group_name ? r.group_name + " · " : "") + (r.cycle === "month" ? "月付" : "年付")
+                                : r.gb + " GB"}
                             </Typography>
                           </TableCell>
                           <TableCell>{r.points ? r.points.toLocaleString() + " 积分" : money(r.cents)}</TableCell>

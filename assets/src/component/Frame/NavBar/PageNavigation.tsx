@@ -1,7 +1,10 @@
 import { Icon as Iconify } from "@iconify/react";
 import {
+  SystemUpdateAltRounded,
   Campaign,
   CampaignOutlined,
+  Favorite,
+  FavoriteBorder,
   FolderShared,
   FolderSharedOutlined,
   Storefront,
@@ -151,7 +154,7 @@ export const SideNavItemComponent = ({ item, level }: { item: NavigationItem; le
             </Box>
           ) : (
             <NavIconTransition
-              sx={{ px: 0, py: 0, pr: "14px", height: "20px" }}
+              sx={{ width: 20, height: 20, verticalAlign: "middle" }}
               iconProps={{ fontSize: "small", color: "action" }}
               fileIcon={item.icon}
               active={active}
@@ -250,6 +253,7 @@ AdminNavigationItems = [
     icon: [ShieldLockFilled, ShieldLock],
     path: "/admin/oauth",
   },
+  { label: "系统更新", icon: [SystemUpdateAltRounded, SystemUpdateAltRounded], path: "/admin/update" },
 ];
 
 export const AdminPageNavigation = memo(() => {
@@ -280,6 +284,7 @@ export const CloudNavigation = () => (
     <SideNavItemComponent item={{ label: "我的积分", icon: [PaymentFilled, Payment], path: "/wallet" }} />
     <SideNavItemComponent item={{ label: "商店", icon: [Storefront, StorefrontOutlined], path: "/membership" }} />
     <SideNavItemComponent item={{ label: "存储扩容", icon: [Storage, StorageOutlined], path: "/quota" }} />
+    <SideNavItemComponent item={{ label: "赞助榜", icon: [Favorite, FavoriteBorder], path: "/sponsors" }} />
   </Box>
 );
 

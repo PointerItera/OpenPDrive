@@ -1,10 +1,12 @@
 package basic
 
 import (
+	"context"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
@@ -19,6 +21,7 @@ import (
 // SiteConfig 站点全局设置序列
 type SiteConfig struct {
 	// Basic Section
+	ProductRelease string                  `json:"product_release,omitempty"`
 	InstanceID     string                  `json:"instance_id,omitempty"`
 	SiteName       string                  `json:"title,omitempty"`
 	Themes         string                  `json:"themes,omitempty"`
@@ -90,16 +93,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 
 	switch s.Section {
 	case "login":
-		legalDocs := settings.LegalDocuments(c)
-		return &SiteConfig{
-			LoginCaptcha:     settings.LoginCaptchaEnabled(c),
-			RegCaptcha:       settings.RegCaptchaEnabled(c),
-			ForgetCaptcha:    settings.ForgotPasswordCaptchaEnabled(c),
-			Authn:            settings.AuthnEnabled(c),
-			RegisterEnabled:  settings.RegisterEnabled(c),
-			PrivacyPolicyUrl: legalDocs.PrivacyPolicy,
-			TosUrl:           legalDocs.TermsOfService,
-		}, nil
+		return PublicLoginConfig(c, settings), nil
 	case "explorer":
 		explorerSettings := settings.ExplorerFrontendSettings(c)
 		mapSettings := settings.MapSetting(c)
@@ -196,6 +190,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 	customNavItems := filterCustomNavItems(settings.CustomNavItems(c), u)
 	customHTML := settings.CustomHTML(c)
 	return &SiteConfig{
+		ProductRelease:  constants.ProductRelease,
 		InstanceID:      siteBasic.ID,
 		SiteName:        siteBasic.Name,
 		Themes:          themes.Themes,
@@ -215,6 +210,20 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		CustomNavItems:  customNavItems,
 		CustomHTML:      customHTML,
 	}, nil
+}
+
+// PublicLoginConfig is shared with the HTML shell. It must stay independent of the user.
+func PublicLoginConfig(ctx context.Context, settings setting.Provider) *SiteConfig {
+	legalDocs := settings.LegalDocuments(ctx)
+	return &SiteConfig{
+		LoginCaptcha:     settings.LoginCaptchaEnabled(ctx),
+		RegCaptcha:       settings.RegCaptchaEnabled(ctx),
+		ForgetCaptcha:    settings.ForgotPasswordCaptchaEnabled(ctx),
+		Authn:            settings.AuthnEnabled(ctx),
+		RegisterEnabled:  settings.RegisterEnabled(ctx),
+		PrivacyPolicyUrl: legalDocs.PrivacyPolicy,
+		TosUrl:           legalDocs.TermsOfService,
+	}
 }
 
 func resolveUserGroupID(u *ent.User) int {

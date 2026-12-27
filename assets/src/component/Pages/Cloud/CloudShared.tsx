@@ -75,7 +75,7 @@ export function CloudPage({ title, children }: { title: string; children: ReactN
             borderColor: "divider",
           }}
         >
-          <Link to="/" aria-label="指向云盘首页">
+          <Link to="/" aria-label="首页">
             <Logo sx={{ width: { xs: 118, sm: 142 } }} />
           </Link>
           <Box sx={{ flex: 1 }} />
@@ -180,7 +180,7 @@ export function Composer({
       <Stack direction="row" alignItems="center" spacing={0.75} mt={0.5}>
         <SparkleFilled color="primary" sx={{ fontSize: 18 }} />
         <Typography variant="body2" color="primary" fontWeight={500}>
-          指向 AI
+          AI 助手
         </Typography>
         <Typography variant="caption" color="text.secondary">
           {member ? (controlled ? "· 按用量计费" : "· 前往问答页确认发送") : "· 示例资料"}

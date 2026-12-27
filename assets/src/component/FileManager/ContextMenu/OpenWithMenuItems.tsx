@@ -41,7 +41,7 @@ const OpenWithMenuItems = ({ targets }: SubMenuItemsProps) => {
     }
 
     const firstFileSuffix = fileExtension(targets[0].name);
-    return Viewers[firstFileSuffix ?? ""];
+    return Viewers[firstFileSuffix ?? ""] ?? [];
   }, [targets]);
 
   return (

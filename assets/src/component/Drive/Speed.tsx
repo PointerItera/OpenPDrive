@@ -1,10 +1,25 @@
 import { useState } from "react";
-import { Alert, Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  FormControlLabel,
+  Radio,
+  RadioGroup,
+  MenuItem,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { Link, useSearchParams } from "react-router-dom";
+import { PlanPrice, type PrimaryPrice } from "../Operations/PlanPrice";
 import { Card, Run, row, success, useAPI, useLoad, Wait } from "./Shared";
 
 type Config = {
   Enabled: boolean;
+  ShopMode: string;
+  ShopPrimaryPrice?: PrimaryPrice;
   PID: string;
   Key: string;
   Site: string;
@@ -13,7 +28,16 @@ type Config = {
   Minimum: number;
 };
 type Settings = { config: Config; saved: boolean };
-type TopUp = { GB: number; Code: string; Cents: number; Points: number; Time: number; Paid: boolean };
+type TopUp = {
+  Product?: string;
+  State?: string;
+  GB: number;
+  Code: string;
+  Cents: number;
+  Points: number;
+  Time: number;
+  Paid: boolean;
+};
 type Info = { enabled: boolean; rate: number; minimum: number; channel: string; orders: TopUp[] };
 const path = "/admin/drive/speed";
 const channels: Record<string, string> = { auto: "平台收银台", alipay: "支付宝", wxpay: "微信支付" };
@@ -32,12 +56,97 @@ function EditSpeed({ initial, refresh }: { initial: Settings; refresh: () => voi
   });
   const [min, setMin] = useState(yuan(v.Minimum));
   const keep = initial.saved && v.PID === initial.config.PID;
+  const primary = v.ShopPrimaryPrice || "yuan";
   return (
-    <Card title="SpeedOnline · V1" sub="用户在线充值积分后，可在商店购买会员和扩容包。">
+    <Card title="SpeedOnline · V1" sub="用于积分充值和商店直接付款。会员、扩容包和直链流量可分别设置价格。">
       <FormControlLabel
         control={<Switch checked={v.Enabled} onChange={(_, Enabled) => set({ ...v, Enabled })} />}
-        label="开放在线充值"
+        label="启用在线支付接口与积分充值"
       />
+      <Box>
+        <Typography id="store-mode-label" variant="subtitle2" mb={1}>
+          商店支付方式
+        </Typography>
+        <RadioGroup
+          row
+          aria-labelledby="store-mode-label"
+          value={v.ShopMode || "both"}
+          onChange={(e) => set({ ...v, ShopMode: e.target.value })}
+          sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3,minmax(0,1fr))" }, gap: 1.25 }}
+        >
+          {[
+            ["both", "积分 + API", "买家任选一种方式"],
+            ["points", "仅积分", "从积分余额扣除"],
+            ["api", "仅 API", "通过在线收银台付款"],
+          ].map(([key, title, desc]) => {
+            const selected = (v.ShopMode || "both") === key;
+            return (
+              <FormControlLabel
+                key={key}
+                value={key}
+                control={<Radio size="small" sx={{ p: 0.6, mr: 0.65 }} />}
+                label={
+                  <Box>
+                    <Typography variant="body2" fontWeight={600} color={selected ? "primary" : "text.primary"}>
+                      {title}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {desc}
+                    </Typography>
+                  </Box>
+                }
+                sx={{
+                  m: 0,
+                  p: 1.2,
+                  border: 1,
+                  borderRadius: "12px",
+                  borderColor: selected ? "primary.main" : "divider",
+                  bgcolor: selected ? "action.selected" : undefined,
+                  "&:hover": { borderColor: "primary.main" },
+                }}
+              />
+            );
+          })}
+        </RadioGroup>
+        <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+          仅展示已为所选方式设置价格的商品。旧版线下套餐仅在双渠道模式下可售。
+        </Typography>
+      </Box>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        alignItems={{ sm: "center" }}
+        gap={1.5}
+        sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}
+      >
+        <Box flex={1}>
+          <Typography id="shop-primary-label" variant="subtitle2">
+            商店主价格
+          </Typography>
+          <RadioGroup
+            row
+            aria-labelledby="shop-primary-label"
+            value={primary}
+            onChange={(e) => set({ ...v, ShopPrimaryPrice: e.target.value === "points" ? "points" : "yuan" })}
+          >
+            <FormControlLabel value="yuan" control={<Radio size="small" />} label="人民币（¥）" />
+            <FormControlLabel value="points" control={<Radio size="small" />} label="积分" />
+          </RadioGroup>
+          <Typography variant="caption" color="text.secondary">
+            会员和扩容包有两种价格时，所选价格用大字显示，另一种列在下方。只有一种时自动显示可用价格。
+          </Typography>
+        </Box>
+        <Box aria-live="polite" sx={{ bgcolor: "action.hover", borderRadius: "12px", px: 2, py: 1.25, minWidth: 160 }}>
+          <Typography variant="caption" color="text.secondary">
+            双价示例
+          </Typography>
+          <PlanPrice cycle="month" primary={primary} points={199} cents={199} />
+        </Box>
+      </Stack>
+      {!v.Enabled && v.ShopMode !== "points" && (
+        <Alert severity={v.ShopMode === "api" ? "warning" : "info"}>
+          接口关闭时，商店无法直接在线付款。选择仅 API 时需先启用接口。
+        </Alert>
+      )}
       <Stack {...row}>
         <TextField
           fullWidth
@@ -57,12 +166,12 @@ function EditSpeed({ initial, refresh }: { initial: Settings; refresh: () => voi
       </Stack>
       <TextField
         label="本站公网地址"
-        placeholder="https://cloud.ctspace.xyz"
+        placeholder="https://drive.example.com"
         value={v.Site}
         onChange={(e) => set({ ...v, Site: e.target.value })}
         helperText="填写云盘的 HTTPS 地址，付款时自动提交回调地址。"
       />
-      <TextField select label="支付方式" value={v.Channel} onChange={(e) => set({ ...v, Channel: e.target.value })}>
+      <TextField select label="在线支付渠道" value={v.Channel} onChange={(e) => set({ ...v, Channel: e.target.value })}>
         {Object.entries(channels).map(([key, label]) => (
           <MenuItem key={key} value={key}>
             {label}
@@ -88,11 +197,11 @@ function EditSpeed({ initial, refresh }: { initial: Settings; refresh: () => voi
         />
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        按分计价，积分向下取整。关闭充值后，已有订单仍可到账。切换商户前请先核对待支付订单。
+        充值比例仅用于充值，商店直接按套餐标价付款。关闭接口后，已有订单仍可到账。切换商户前请先核对待支付订单。
       </Typography>
       <Stack direction="row" gap={2}>
         <Run
-          disabled={!cents(min) || !v.Rate}
+          disabled={!cents(min) || !v.Rate || (!v.Enabled && v.ShopMode === "api")}
           on={async () => {
             await api(path, { ...v, Minimum: cents(min) }, "PUT");
             success("在线支付设置已保存");
@@ -246,9 +355,23 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
   const info = state.value;
   if (!info) return <Wait state={state} />;
   const latest = info.orders.find((o) => o.Code === returned);
+  const status = (state?: string) =>
+    state === "review"
+      ? "款项已收到，权益变更待管理员核对"
+      : state === "refunded"
+        ? "订单已登记退款"
+        : state === "paid"
+          ? "订单已生效"
+          : "等待付款";
   const verify = async (code: string) => {
-    const points = await api<number | { GB: number }>("/drive/speed/check", { Code: code });
-    success(typeof points === "number" ? "已确认到账 " + points + " 积分" : points.GB + " GiB 直链流量已到账");
+    const points = await api<number | { GB: number } | { State: string }>("/drive/speed/check", { Code: code });
+    success(
+      typeof points === "number"
+        ? "已确认到账 " + points + " 积分"
+        : "State" in points
+          ? status(points.State)
+          : points.GB + " GiB 直链流量已到账",
+    );
     state.reload();
     refresh();
   };
@@ -256,7 +379,7 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
     <>
       {returned && (
         <Alert
-          severity={latest?.Paid ? "success" : "info"}
+          severity={latest?.State === "review" ? "warning" : latest?.Paid ? "success" : "info"}
           action={
             latest?.Paid ? (
               <Button component={Link} to={latest.GB ? "/membership?tab=traffic" : "/membership"}>
@@ -268,9 +391,11 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
           }
         >
           {latest?.Paid
-            ? latest.GB
-              ? latest.GB + " GiB 直链流量已到账"
-              : latest.Points + " 积分已到账"
+            ? latest.Product
+              ? latest.Product + " · " + status(latest.State)
+              : latest.GB
+                ? latest.GB + " GiB 直链流量已到账"
+                : latest.Points + " 积分已到账"
             : "等待支付确认，已付款请勿重复支付。"}
         </Alert>
       )}
@@ -285,15 +410,16 @@ export function SpeedWallet({ refresh, other }: { refresh: () => void; other: bo
             <Stack key={o.Code} direction="row" alignItems="center" gap={1}>
               <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                 <Typography>
-                  ¥{yuan(o.Cents)} · {o.GB ? o.GB + " GiB 直链流量" : o.Points.toLocaleString() + " 积分"}
+                  ¥{yuan(o.Cents)} ·{" "}
+                  {o.Product || (o.GB ? o.GB + " GiB 直链流量" : o.Points.toLocaleString() + " 积分")}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {new Date(o.Time).toLocaleString()} · {o.Code}
                 </Typography>
               </Box>
               {o.Paid ? (
-                <Typography variant="body2" color="success.main">
-                  已到账
+                <Typography variant="body2" color={o.State === "review" ? "warning.main" : "success.main"}>
+                  {o.Product ? status(o.State) : "已到账"}
                 </Typography>
               ) : (
                 <Run secondary on={() => verify(o.Code)}>

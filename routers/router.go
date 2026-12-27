@@ -206,7 +206,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 	/*
 		静态资源
 	*/
-	r.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/", "/f/"})))
+	// Keep DAV Content-Length and byte ranges identical to the stored object.
+	r.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/", "/f/", "/dav/"})))
 	r.Use(middleware.SharePreview(dep))
 	r.Use(middleware.FrontendFileHandler(dep))
 	r.GET("manifest.json", controllers.Manifest)
@@ -880,6 +881,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 		{
 			drive := auth.Group("drive", middleware.RequiredScopes(types.ScopeUserInfoRead))
 			drive.GET("/wallet", controllers.DriveWallet)
+			drive.GET("/checkin", middleware.FirstPartyRequired(), controllers.DailyCheckIn)
+			drive.POST("/checkin", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.DailyCheckIn)
+			drive.GET("/referrals", middleware.FirstPartyRequired(), controllers.ReferralDashboard)
+			drive.GET("/sponsors", middleware.FirstPartyRequired(), controllers.SponsorList(false))
+			drive.PUT("/sponsors", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.SponsorVisibility)
 			drive.GET("/traffic", middleware.FirstPartyRequired(), controllers.UserTraffic)
 			drive.POST("/traffic", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeUserInfoWrite), controllers.UserTraffic)
 			drive.GET("/speed", middleware.FirstPartyRequired(), controllers.SpeedInfo)
@@ -915,11 +921,22 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			admin.Use(middleware.RequiredScopes(types.ScopeAdminRead))
 			{
 				admin.GET("drive", controllers.DriveAdmin)
+				admin.GET("drive/checkin", middleware.FirstPartyRequired(), controllers.CheckInAdmin)
+				admin.PUT("drive/checkin", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.CheckInAdmin)
+				admin.GET("drive/referrals", middleware.FirstPartyRequired(), controllers.ReferralAdmin)
+				admin.PUT("drive/referrals", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SaveReferralRules)
+				sponsors := admin.Group("drive/sponsors", middleware.FirstPartyRequired())
+				sponsors.GET("", controllers.SponsorList(true))
+				sponsors.POST("/users", controllers.SponsorUsers)
+				sponsors.POST("", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SponsorCreate)
+				sponsors.PUT("", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SponsorAuto)
+				sponsors.DELETE("/:id", middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SponsorRevoke)
 				admin.GET("drive/sharing", middleware.FirstPartyRequired(), controllers.SharingAdmin)
 				admin.PUT("drive/sharing", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SharingAdmin)
 				admin.GET("drive/reviews", middleware.FirstPartyRequired(), controllers.ShareReviews)
 				admin.GET("drive/reviews/:id", middleware.FirstPartyRequired(), controllers.ShareReviews)
 				admin.POST("drive/reviews", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.ShareReviews)
+				admin.GET("drive/system", middleware.FirstPartyRequired(), controllers.SystemInfo)
 				admin.GET("drive/speed", middleware.FirstPartyRequired(), controllers.SpeedAdmin)
 				admin.PUT("drive/speed", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.SpeedAdmin)
 				admin.POST("drive/gift", middleware.FirstPartyRequired(), middleware.RequiredScopes(types.ScopeAdminWrite), controllers.NewGift)

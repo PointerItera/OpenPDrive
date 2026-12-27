@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/gin-gonic/gin"
@@ -32,10 +33,31 @@ var speedTrade = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 var speedMoney = regexp.MustCompile("^[0-9]{1,7}([.][0-9]{1,2})?$")
 var speedSlots = make(chan struct{}, 6)
 
+func (g speedConfig) online() bool { return g.Enabled && g.ShopMode != "points" }
+func (g speedConfig) points() bool { return g.ShopMode != "api" }
+func allowPoints(c *gin.Context) bool {
+	g, e := speedSettings(c)
+	if e != nil || !g.points() {
+		driveFail(c, "商店积分支付暂未开放，请刷新后选择其他支付方式")
+		return false
+	}
+	return true
+}
+
 type speedConfig struct {
+	ShopMode                string
+	ShopPrimaryPrice        string
 	Enabled                 bool
 	PID, Key, Site, Channel string
 	Rate, Minimum           int64
+}
+
+// A display preference only. The storefront still filters prices by ShopMode.
+func (g speedConfig) primaryPrice() string {
+	if g.ShopPrimaryPrice == "points" {
+		return "points"
+	}
+	return "yuan"
 }
 
 func speedSettings(c *gin.Context) (speedConfig, error) {
@@ -61,6 +83,21 @@ func speedSettings(c *gin.Context) (speedConfig, error) {
 }
 
 func (g *speedConfig) prepare(old speedConfig) string {
+	if g.ShopMode == "" {
+		g.ShopMode = old.ShopMode
+	}
+	if g.ShopMode != "" && g.ShopMode != "both" && g.ShopMode != "api" && g.ShopMode != "points" {
+		return "请选择有效的商店支付模式"
+	}
+	if g.ShopMode == "api" && !g.Enabled {
+		return "仅在线支付时，请开启并配置支付接口"
+	}
+	if g.ShopPrimaryPrice == "" {
+		g.ShopPrimaryPrice = old.primaryPrice()
+	}
+	if g.ShopPrimaryPrice != "yuan" && g.ShopPrimaryPrice != "points" {
+		return "请选择人民币或积分作为商店主价格"
+	}
 	g.PID = strings.TrimSpace(g.PID)
 	g.Key = strings.TrimSpace(g.Key)
 	if g.Key == "" && g.PID == old.PID {
@@ -119,6 +156,7 @@ func SpeedAdmin(c *gin.Context) {
 	}
 	saved := g.Key != ""
 	g.Key = ""
+	g.ShopPrimaryPrice = g.primaryPrice()
 	c.Header("Cache-Control", "no-store")
 	driveResult(c, gin.H{"config": g, "saved": saved}, nil)
 }
@@ -154,6 +192,9 @@ func speedPrice(cents int64) string       { return fmt.Sprintf("%d.%02d", cents/
 func speedPlan(pid, method string) string { return "speed:" + pid + ":" + method }
 
 func productName(o operations.Charge) string {
+	if operations.IsShop(o.Plan) {
+		return "云盘商店订单"
+	}
 	if gb := operations.TrafficGB(o.Plan); gb > 0 {
 		return fmt.Sprintf("直链流量包 %d GiB", gb)
 	}
@@ -177,6 +218,7 @@ func (g speedConfig) form(o operations.Charge) map[string]string {
 
 func SpeedCreate(c *gin.Context) {
 	var input struct {
+		operations.Checkout
 		Cents, Points, GB int64
 		Channel           string
 	}
@@ -189,9 +231,15 @@ func SpeedCreate(c *gin.Context) {
 		return
 	}
 	plan := speedPlan(g.PID, g.Channel)
-	if input.GB != 0 {
+	if input.PlanID != 0 {
+		if !g.online() || input.GB != 0 || input.Channel != g.Channel || input.Points != 0 {
+			driveFail(c, "在线支付设置已更改，请刷新后重试")
+			return
+		}
+		plan += ":shop"
+	} else if input.GB != 0 {
 		p, e := opsStore(c).LinkPolicy(c)
-		if e != nil || !p.Meter || p.Cents <= 0 || input.Points != 0 || p.Cents != input.Cents || p.GB != input.GB || input.Channel != g.Channel {
+		if !g.online() || e != nil || !p.Meter || p.Cents <= 0 || input.Points != 0 || p.Cents != input.Cents || p.GB != input.GB || input.Channel != g.Channel {
 			driveFail(c, "流量包或支付设置有变，请刷新后重新确认")
 			return
 		}
@@ -201,7 +249,13 @@ func SpeedCreate(c *gin.Context) {
 		return
 	}
 	o := operations.Charge{Code: "SP" + driveID()[:30], UID: inventory.UserFromContext(c).ID, Plan: plan, Cents: input.Cents, Points: input.Points}
-	if err = opsStore(c).StartCharge(c, o); err != nil {
+	if input.PlanID != 0 {
+		err = opsStore(c).StartCheckout(c, o, input.Checkout, dependency.FromContext(c).SettingProvider().DefaultGroup(c))
+		if err != nil {
+			opsResult(c, nil, err)
+			return
+		}
+	} else if err = opsStore(c).StartCharge(c, o); err != nil {
 		driveResult(c, nil, err)
 		return
 	}
@@ -221,6 +275,9 @@ func (g speedConfig) matches(o operations.Charge, q url.Values) bool {
 		amount += "0"
 	}
 	suffix := ""
+	if operations.IsShop(o.Plan) {
+		suffix = ":shop"
+	}
 	if gb := operations.TrafficGB(o.Plan); gb > 0 {
 		suffix = fmt.Sprintf(":traffic:%d", gb)
 	}
@@ -242,6 +299,12 @@ func (g speedConfig) authentic(q url.Values) bool {
 }
 
 // Turning off new orders still allows outstanding payments to settle.
+func settleSpeed(c *gin.Context, s operations.Store, o operations.Charge, trade string) error {
+	if operations.IsShop(o.Plan) {
+		return s.SettleCheckout(c, o, trade, dependency.FromContext(c).SettingProvider().DefaultGroup(c))
+	}
+	return s.FinishSpeed(c, o, trade)
+}
 func SpeedNotify(c *gin.Context) {
 	q, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err == nil && len(c.Request.URL.RawQuery) < 4096 {
@@ -249,7 +312,7 @@ func SpeedNotify(c *gin.Context) {
 		if err == nil && g.authentic(q) {
 			s := opsStore(c)
 			o, err := s.SpeedOrder(c, q.Get("out_trade_no"), 0)
-			if err == nil && g.matches(o, q) && s.FinishSpeed(c, o, q.Get("trade_no")) == nil {
+			if err == nil && g.matches(o, q) && settleSpeed(c, s, o, q.Get("trade_no")) == nil {
 				c.String(200, "success")
 				return
 			}
@@ -312,7 +375,7 @@ func SpeedCheck(c *gin.Context) {
 	s := opsStore(c)
 	o, err := s.SpeedOrder(c, in.Code, inventory.UserFromContext(c).ID)
 	if err != nil {
-		driveFail(c, "未找到该充值订单")
+		driveFail(c, "未找到该支付订单")
 		return
 	}
 	if o.Trade == "" {
@@ -333,7 +396,16 @@ func SpeedCheck(c *gin.Context) {
 			driveFail(c, "暂未确认到账，请稍后核验。已付款请勿重复支付。")
 			return
 		}
-		err = s.FinishSpeed(c, o, trade)
+		err = settleSpeed(c, s, o, trade)
+	}
+	if operations.IsShop(o.Plan) {
+		if err != nil {
+			opsResult(c, nil, err)
+			return
+		}
+		state, e := s.CheckoutState(c, o.Code, o.UID)
+		opsResult(c, gin.H{"State": state}, e)
+		return
 	}
 	if gb := operations.TrafficGB(o.Plan); gb > 0 {
 		driveResult(c, gin.H{"GB": gb}, err)

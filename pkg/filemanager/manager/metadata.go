@@ -110,6 +110,18 @@ var (
 		},
 		customizeMetadataSuffix: {
 			iconColorMetadataKey: validateColor(false),
+			"customize:folder_mark": func(_ context.Context, _ *manager, p *fs.MetadataPatch) error {
+				p.UpdateModifiedAt = true
+				if p.Remove {
+					return nil
+				}
+				switch p.Value {
+				case "work", "photo", "music", "video", "docs", "learn", "people", "code", "cloud", "heart", "star", "sparkle":
+					return nil
+				default:
+					return fmt.Errorf("invalid folder mark")
+				}
+			},
 			emojiIconMetadataKey: func(ctx context.Context, m *manager, patch *fs.MetadataPatch) error {
 				patch.UpdateModifiedAt = true
 

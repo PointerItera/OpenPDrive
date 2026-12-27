@@ -8,6 +8,8 @@ import { LoadingButton } from "@mui/lab";
 import { loadSiteConfig } from "../../../redux/thunks/site.ts";
 import AutoHeight from "../../Common/AutoHeight.tsx";
 import { ConfigLoadState } from "../../../redux/siteConfigSlice.ts";
+import FolderStyle from "./FolderStyle";
+import { FileType } from "../../../api/explorer";
 import { applyIcon } from "../../../redux/thunks/file.ts";
 import { FileManagerIndex } from "../FileManager.tsx";
 
@@ -66,6 +68,14 @@ const ChangeIcon = () => {
 
   const open = useAppSelector((state) => state.globalState.changeIconDialogOpen);
   const targets = useAppSelector((state) => state.globalState.changeIconDialogFile);
+  const folders = targets?.length && targets.every((f) => f.type === FileType.folder) ? targets : null;
+  const [emojiMode, switchMode] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      switchMode(false);
+      setTabValue(0);
+    }
+  }, [open]);
   const emojiStr = useAppSelector((state) => state.siteConfig.emojis.config.emoji_preset);
   const emojiStrLoaded = useAppSelector((state) => state.siteConfig.emojis.loaded);
 
@@ -84,10 +94,10 @@ const ChangeIcon = () => {
   };
 
   useEffect(() => {
-    if (open && emojiStrLoaded != ConfigLoadState.Loaded) {
+    if (open && (!folders || emojiMode) && emojiStrLoaded != ConfigLoadState.Loaded) {
       dispatch(loadSiteConfig("emojis"));
     }
-  }, [open]);
+  }, [open, emojiMode, folders]);
 
   const onClose = useCallback(() => {
     if (!loading) {
@@ -117,8 +127,8 @@ const ChangeIcon = () => {
 
   return (
     <DraggableDialog
-      title={t("application:fileManager.customizeIcon")}
-      showActions
+      title={folders ? "个性化文件夹" : t("application:fileManager.customizeIcon")}
+      showActions={!folders || emojiMode}
       loading={loading}
       showCancel
       hideOk
@@ -129,54 +139,68 @@ const ChangeIcon = () => {
         maxWidth: "sm",
       }}
       secondaryAction={
-        <LoadingButton onClick={onAccept()} loading={loading} color="primary">
-          <span>{t("application:modals.resetToDefault")}</span>
-        </LoadingButton>
+        folders && !emojiMode ? undefined : (
+          <LoadingButton onClick={onAccept()} loading={loading} color="primary">
+            <span>{t("application:modals.resetToDefault")}</span>
+          </LoadingButton>
+        )
       }
     >
       <DialogContent>
-        <AutoHeight>
-          <Box sx={{ width: "100%" }}>
-            <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
-              <Tabs
-                sx={{ minHeight: 0 }}
-                value={tabValue}
-                variant="scrollable"
-                scrollButtons="auto"
-                onChange={handleTabChange}
-              >
+        {folders && (
+          <Tabs value={emojiMode ? 1 : 0} onChange={(_, i) => switchMode(i === 1)} sx={{ mb: 2 }}>
+            <Tab disabled={loading} label="文件夹样式" />
+            <Tab disabled={loading} label="表情图标" />
+          </Tabs>
+        )}
+        {folders && !emojiMode ? (
+          open && <FolderStyle files={folders} loading={loading} setLoading={setLoading} />
+        ) : (
+          <AutoHeight>
+            <Box sx={{ width: "100%" }}>
+              <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
+                <Tabs
+                  sx={{ minHeight: 0 }}
+                  value={tabValue}
+                  variant="scrollable"
+                  scrollButtons="auto"
+                  onChange={handleTabChange}
+                >
+                  {emojiStrLoaded ? (
+                    Object.keys(emojiSetting).map((key) => <StyledTab label={key} key={key} />)
+                  ) : (
+                    <StyledTab label={<Skeleton sx={{ minWidth: "20px" }} />} />
+                  )}
+                </Tabs>
+              </Box>
+              <Box sx={{ maxHeight: "200px", overflowY: "auto" }}>
                 {emojiStrLoaded ? (
-                  Object.keys(emojiSetting).map((key) => <StyledTab label={key} key={key} />)
+                  Object.keys(emojiSetting).map((key, index) => (
+                    <CustomTabPanel key={key} value={tabValue} index={index}>
+                      <SelectorBox>
+                        {emojiSetting[key].map((emoji) => (
+                          <EmojiButton key={emoji} onClick={onAccept(emoji)}>
+                            {emoji}
+                          </EmojiButton>
+                        ))}
+                      </SelectorBox>
+                    </CustomTabPanel>
+                  ))
                 ) : (
-                  <StyledTab label={<Skeleton sx={{ minWidth: "20px" }} />} />
-                )}
-              </Tabs>
-            </Box>
-            <Box sx={{ maxHeight: "200px", overflowY: "auto" }}>
-              {emojiStrLoaded ? (
-                Object.keys(emojiSetting).map((key, index) => (
-                  <CustomTabPanel value={tabValue} index={index}>
+                  <CustomTabPanel value={tabValue} index={0}>
                     <SelectorBox>
-                      {emojiSetting[key].map((emoji) => (
-                        <EmojiButton onClick={onAccept(emoji)}>{emoji}</EmojiButton>
+                      {[...Array(50).keys()].map((i) => (
+                        <EmojiButton key={i} disabled>
+                          <Skeleton sx={{ minWidth: "20px" }} />
+                        </EmojiButton>
                       ))}
                     </SelectorBox>
                   </CustomTabPanel>
-                ))
-              ) : (
-                <CustomTabPanel value={tabValue} index={0}>
-                  <SelectorBox>
-                    {[...Array(50).keys()].map(() => (
-                      <EmojiButton disabled>
-                        <Skeleton sx={{ minWidth: "20px" }} />
-                      </EmojiButton>
-                    ))}
-                  </SelectorBox>
-                </CustomTabPanel>
-              )}
+                )}
+              </Box>
             </Box>
-          </Box>
-        </AutoHeight>
+          </AutoHeight>
+        )}
       </DialogContent>
     </DraggableDialog>
   );

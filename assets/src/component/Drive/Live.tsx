@@ -87,7 +87,7 @@ export function Live({
           sx={{ px: 1.5, py: 1, borderBottom: 1, borderColor: "divider" }}
         >
           <Typography fontWeight={600} sx={{ ml: 0.5, flexGrow: 1 }}>
-            指向 AI
+            AI 助手
           </Typography>
           <Button size="small" component={Link} to="/wallet" onClick={compact.close}>
             {v?.balance ?? "—"} 积分
@@ -116,7 +116,7 @@ export function Live({
           >
             <SettingsOutlined fontSize="small" />
           </IconButton>
-          <IconButton size="small" aria-label="收起指向 AI" title="收起" onClick={compact.close}>
+          <IconButton size="small" aria-label="收起AI 助手" title="收起" onClick={compact.close}>
             <CloseRounded fontSize="small" />
           </IconButton>
         </Stack>

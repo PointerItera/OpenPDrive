@@ -1,4 +1,7 @@
 import { SharingAdmin } from "./Sharing";
+import { SponsorAdmin } from "./SponsorAdmin";
+import { ReferralAdmin } from "./Referrals";
+import { CheckInAdmin } from "./CheckInAdmin";
 import { SpeedAdmin, GiftAdmin } from "./Speed";
 import {
   Alert,
@@ -368,6 +371,7 @@ function Settings({ a, tab, refresh }: { a: Admin; tab: number; refresh: () => v
             确认调整
           </Run>
         </Card>
+        <CheckInAdmin />
         <GiftAdmin />
         <Ledger admin items={a.ledger} />
       </>
@@ -397,10 +401,24 @@ export function Gateway() {
   return (
     <Shell
       title="OpenPDrive 控制台"
-      tabs={["AI 网关", "爱发电支付", "积分管理", "存储策略", "置顶分享", "在线支付", "分享与直链"]}
+      tabs={[
+        "AI 网关",
+        "爱发电支付",
+        "积分管理",
+        "存储策略",
+        "置顶分享",
+        "在线支付",
+        "分享与直链",
+        "赞助榜",
+        "邀请奖励",
+      ]}
     >
       {(tab) =>
-        tab === 6 ? (
+        tab === 8 ? (
+          <ReferralAdmin />
+        ) : tab === 7 ? (
+          <SponsorAdmin />
+        ) : tab === 6 ? (
           <SharingAdmin />
         ) : tab === 5 ? (
           <SpeedAdmin />

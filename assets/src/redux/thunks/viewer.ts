@@ -38,6 +38,7 @@ import { AppThunk } from "../store.ts";
 import { askSaveAs, askStaleVersionAction } from "./dialog.ts";
 import { longRunningTaskWithSnackbar, refreshSingleFileSymbolicLinks } from "./file.ts";
 import { uploadRawFile } from "./filemanager.ts";
+import { ensureViewerSettings } from "./site.ts";
 
 export interface ExpandedViewerSetting {
   [key: string]: Viewer[];
@@ -67,6 +68,8 @@ export function openViewers(
 ): AppThunk {
   return async (dispatch, getState) => {
     dispatch(closeContextMenu({ index, value: undefined }));
+    const currentPath = getState().fileManager[index]?.path;
+    if (!(await dispatch(ensureViewerSettings())) || getState().fileManager[index]?.path !== currentPath) return;
     const {
       siteConfig: { explorer },
     } = getState();
@@ -83,7 +86,7 @@ export function openViewers(
 
     const viewerOptions = Viewers[ext];
 
-    if (!ignorePreference && viewerOptions.length == 1) {
+    if (!ignorePreference && viewerOptions?.length == 1) {
       dispatch(openViewer(file, viewerOptions[0], entitySize, preferredVersion));
       return;
     }

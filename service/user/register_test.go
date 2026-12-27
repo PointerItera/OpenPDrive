@@ -15,9 +15,11 @@ import (
 	_ "github.com/cloudreve/Cloudreve/v4/ent/runtime"
 	entuser "github.com/cloudreve/Cloudreve/v4/ent/user"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/boolset"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
+	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
@@ -26,6 +28,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+type registrationConfig struct{ conf.ConfigProvider }
+
+func (registrationConfig) Database() *conf.Database { return &conf.Database{Type: conf.SQLiteDB} }
 
 type registrationTestSettings struct {
 	setting.Provider
@@ -90,6 +96,7 @@ func newRegistrationFixture(t *testing.T) *registrationFixture {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	require.NoError(t, client.Schema.Create(ctx))
+	require.NoError(t, (operations.Store{DB: client, Dialect: conf.SQLiteDB}).Migrate(ctx))
 	group, err := client.Group.Create().SetName("test").SetPermissions(&boolset.BooleanSet{}).Save(ctx)
 	require.NoError(t, err)
 	_, err = client.User.Create().SetEmail("admin@example.com").SetNick("admin").SetGroupID(group.ID).Save(ctx)
@@ -102,6 +109,7 @@ func newRegistrationFixture(t *testing.T) *registrationFixture {
 	settings := &registrationTestSettings{activation: true, groupID: group.ID}
 	mailer := &registrationTestEmail{users: users, auth: signer}
 	dep := dependency.NewDependency(
+		dependency.WithConfigProvider(registrationConfig{}),
 		dependency.WithUserClient(users),
 		dependency.WithSettingProvider(settings),
 		dependency.WithEmailClient(mailer),
@@ -227,6 +235,10 @@ type activationRaceUsers struct {
 	beforeActivate func(context.Context, *ent.User) error
 }
 
+func (u *activationRaceUsers) SetClient(client *ent.Client) inventory.TxOperator {
+	return &activationRaceUsers{UserClient: u.UserClient.SetClient(client).(inventory.UserClient), beforeActivate: u.beforeActivate}
+}
+
 func (u *activationRaceUsers) Activate(ctx context.Context, snapshot *ent.User) (*ent.User, error) {
 	if err := u.beforeActivate(ctx, snapshot); err != nil {
 		return nil, err
@@ -298,4 +310,67 @@ func TestRegistrationWithActivationDisabled(t *testing.T) {
 	require.Equal(t, serializer.CodeInvalidSign, f.activate(t, oldLink).Code)
 	require.Zero(t, f.activate(t, f.mail.links[1]).Code)
 	require.NoError(t, inventory.CheckPassword(f.user(t, "pending@example.com"), "OwnerPass9"))
+}
+
+func TestReferralActivationAndRollback(t *testing.T) {
+	f := newRegistrationFixture(t)
+	ctx := context.Background()
+	s := operations.Store{DB: f.users.GetClient(), Dialect: conf.SQLiteDB}
+	rules, err := s.ReferralRules(ctx)
+	require.NoError(t, err)
+	require.False(t, rules.Enabled)
+	rules.Enabled = true
+	rules.MonthlyLimit = 1
+	require.NoError(t, s.SaveReferralRules(ctx, rules))
+	ref := f.user(t, "admin@example.com").ID
+	stats, err := s.ReferralStats(ctx, ref, true)
+	require.NoError(t, err)
+	require.NotEmpty(t, stats.Code)
+	signup := func(email, code string) serializer.Response {
+		svc := UserRegisterService{UserName: email, Password: "ReferralTest8", InviteCode: code}
+		return svc.Register(f.context(http.MethodPost, "/api/v4/user"))
+	}
+	balance := func(id int, want int64) {
+		b, e := s.Balance(ctx, id)
+		require.NoError(t, e)
+		require.Equal(t, want, b)
+	}
+	const friend = "friend@example.com"
+	require.NotZero(t, signup(friend, "INVALID").Code)
+	require.Empty(t, f.mail.links)
+	require.Equal(t, serializer.CodeNotFullySuccess, signup(friend, stats.Code).Code)
+	require.Equal(t, serializer.CodeNotFullySuccess, signup(friend, "").Code)
+	uid := f.user(t, friend).ID
+	require.Equal(t, serializer.CodeInvalidSign, f.activate(t, f.mail.links[0]).Code)
+	balance(ref, 0)
+	balance(uid, 0)
+	_, err = s.DB.ExecContext(ctx, "CREATE TRIGGER fail_welcome BEFORE INSERT ON opd_ledger WHEN NEW.ref LIKE 'referral/welcome/%' BEGIN SELECT RAISE(ABORT,'test failure'); END")
+	require.NoError(t, err)
+	require.NotZero(t, f.activate(t, f.mail.links[1]).Code)
+	require.Equal(t, entuser.StatusInactive, f.user(t, friend).Status)
+	balance(ref, 0)
+	balance(uid, 0)
+	_, err = s.DB.ExecContext(ctx, "DROP TRIGGER fail_welcome")
+	require.NoError(t, err)
+	require.Zero(t, f.activate(t, f.mail.links[1]).Code)
+	require.NotZero(t, f.activate(t, f.mail.links[1]).Code)
+	balance(ref, 50)
+	balance(uid, 20)
+	require.Equal(t, serializer.CodeNotFullySuccess, signup("second@example.com", stats.Code).Code)
+	require.Zero(t, f.activate(t, f.mail.links[2]).Code)
+	balance(ref, 50)
+	balance(f.user(t, "second@example.com").ID, 0)
+	stats, err = s.ReferralStats(ctx, ref, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.ThisMonth)
+	require.Equal(t, 1, stats.Rewarded)
+	require.Zero(t, stats.Pending)
+	require.EqualValues(t, 50, stats.Earned)
+	require.Equal(t, serializer.CodeNotFullySuccess, signup("third@example.com", stats.Code).Code)
+	rules.Enabled = false
+	rules.MonthlyLimit = 10
+	require.NoError(t, s.SaveReferralRules(ctx, rules))
+	require.Zero(t, f.activate(t, f.mail.links[3]).Code)
+	balance(ref, 50)
+	balance(f.user(t, "third@example.com").ID, 0)
 }

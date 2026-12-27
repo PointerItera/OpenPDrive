@@ -13,7 +13,8 @@ import DocumentPDF from "../../Icons/DocumentPDF.tsx";
 import FileExclBox from "../../Icons/FileExclBox.tsx";
 import FilePowerPointBox from "../../Icons/FilePowerPointBox.tsx";
 import FileWordBox from "../../Icons/FileWordBox.tsx";
-import Folder from "../../Icons/Folder.tsx";
+import { FileType } from "../../../api/explorer";
+import FolderArt from "./FolderArt";
 import FolderOutlined from "../../Icons/FolderOutlined.tsx";
 import FolderZip from "../../Icons/FolderZip.tsx";
 import Image from "../../Icons/Image.tsx";
@@ -107,6 +108,7 @@ const FileTypeIcon = ({
   sx,
   hideUnknown,
   customizedColor,
+  folderMark,
   reverseDarkMode,
   ...rest
 }: FileTypeIconProps) => {
@@ -114,7 +116,7 @@ const FileTypeIcon = ({
   const iconOptions = useAppSelector((state) => state.siteConfig.explorer.typed?.icons) as ExpandedIconSettings;
   const IconComponent: IconComponentProps = useMemo(() => {
     if (fileType === 1) {
-      return notLoaded ? { icon: FolderOutlined } : { icon: Folder };
+      return { icon: FolderOutlined };
     }
 
     if (name) {
@@ -145,7 +147,7 @@ const FileTypeIcon = ({
     }
 
     return { icon: Document, isDefault: true };
-  }, [fileType, name, notLoaded]);
+  }, [fileType, name, notLoaded, iconOptions]);
 
   const iconColor = useMemo(() => {
     if (customizedColor) {
@@ -158,6 +160,8 @@ const FileTypeIcon = ({
     }
   }, [IconComponent, theme, customizedColor]);
 
+  if (fileType === FileType.folder && !notLoaded)
+    return <FolderArt {...rest} mark={folderMark} tint={customizedColor} sx={sx} />;
   if (IconComponent.icon) {
     if (IconComponent.isDefault && hideUnknown) {
       return <></>;

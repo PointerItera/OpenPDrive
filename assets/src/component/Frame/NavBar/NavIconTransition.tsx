@@ -1,6 +1,4 @@
-import { Box, Fade, SvgIconProps } from "@mui/material";
-import { TransitionGroup } from "react-transition-group";
-import "../../Common/FadeTransition.css";
+import { Box, SvgIconProps } from "@mui/material";
 import SvgIcon from "@mui/material/SvgIcon/SvgIcon";
 
 export interface NavIconTransitionProps {
@@ -12,25 +10,10 @@ export interface NavIconTransitionProps {
 
 const NavIconTransition = ({ fileIcon, active, iconProps, ...rest }: NavIconTransitionProps) => {
   const [Active, InActive] = fileIcon;
+  const Current = active ? Active : InActive;
   return (
-    <Box {...rest}>
-      <TransitionGroup>
-        {active && (
-          <Fade key={"active"}>
-            <span>
-              <Active sx={{ position: "absolute" }} {...iconProps} />
-            </span>
-          </Fade>
-        )}
-        {!active && (
-          <Fade key={"inactive"}>
-            <span>
-              <InActive sx={{ position: "absolute" }} key={"inactive"} {...iconProps} />
-            </span>
-          </Fade>
-        )}
-        <InActive key={"3"} sx={{ visibility: "hidden" }} {...iconProps} />
-      </TransitionGroup>
+    <Box {...rest} display="inline-flex" alignItems="center" justifyContent="center">
+      <Current {...iconProps} sx={{ display: "block", flexShrink: 0, width: 20, height: 20 }} />
     </Box>
   );
 };

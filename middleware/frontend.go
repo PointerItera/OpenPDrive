@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"encoding/json"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/basic"
 	"github.com/gin-gonic/gin"
 	"io"
 	"net/http"
@@ -65,6 +67,12 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 				"{pwa_medium_icon}":        pwaOpts.MediumIcon,
 				"var(--defaultThemeColor)": theme.DefaultTheme,
 			}, fileContent)
+			// Insert after all other replacements. json.Marshal escapes HTML delimiters.
+			if strings.Contains(fileContent, "{publicLoginConfig}") {
+				if data, err := json.Marshal(basic.PublicLoginConfig(c, settingClient)); err == nil {
+					finalHTML = strings.Replace(finalHTML, "{publicLoginConfig}", string(data), 1)
+				}
+			}
 
 			c.Header("Content-Type", "text/html")
 			c.Header("Cache-Control", "public, no-cache")

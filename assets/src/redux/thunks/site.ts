@@ -1,12 +1,35 @@
 import { getSiteConfig } from "../../api/api.ts";
 import { AppError } from "../../api/request.ts";
 import SessionManager from "../../session";
-import { applySetting, configFailed, isSiteConfig } from "../siteConfigSlice.ts";
+import { applySetting, configFailed, ConfigLoadState, isSiteConfig } from "../siteConfigSlice.ts";
 import { AppThunk } from "../store.ts";
+
+// The home page, file manager and preview can all ask for the same settings during navigation.
+let pendingExplorer: { session: ReturnType<typeof SessionManager.currentLoginOrNull>; result: Promise<boolean> } | undefined;
+export function loadSiteConfig(section: string): AppThunk<Promise<boolean>> {
+  return (dispatch) => {
+    if (section !== "explorer") return dispatch(fetchSection(section));
+    const session = SessionManager.currentLoginOrNull();
+    if (pendingExplorer && pendingExplorer.session === session) return pendingExplorer.result;
+    const result = dispatch(fetchSection(section)).finally(() => {
+      if (pendingExplorer?.result === result) pendingExplorer = undefined;
+    });
+    pendingExplorer = { session, result };
+    return result;
+  };
+}
+
+export function ensureViewerSettings(): AppThunk<Promise<boolean>> {
+  return async (dispatch, getState) => {
+    const status = getState().siteConfig.explorer.loaded;
+    if (status === ConfigLoadState.Loaded || status === ConfigLoadState.CacheHit) return true;
+    return dispatch(loadSiteConfig("explorer"));
+  };
+}
 
 // A response from before a login or a later refresh must not replace newer settings.
 const latest = new Map<string, symbol>();
-export function loadSiteConfig(section: string): AppThunk<Promise<boolean>> {
+function fetchSection(section: string): AppThunk<Promise<boolean>> {
   return async (dispatch, getState) => {
     if (!Object.prototype.hasOwnProperty.call(getState().siteConfig, section)) return false;
     const request = Symbol();
