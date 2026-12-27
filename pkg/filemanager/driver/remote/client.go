@@ -17,6 +17,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/balance"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/chunk"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/chunk/backoff"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver"
@@ -93,7 +94,16 @@ type remoteClient struct {
 	l            logging.Logger
 }
 
-func (c *remoteClient) Upload(ctx context.Context, file *fs.UploadRequest) error {
+func (c *remoteClient) Upload(ctx context.Context, file *fs.UploadRequest) (result error) {
+	finish := balance.Uploads.Begin(c.policy.ID)
+	defer func() {
+		// A cancelled client stream is not evidence that the slave is down.
+		if ctx.Err() != nil || errors.Is(result, io.ErrUnexpectedEOF) {
+			finish(0, nil)
+			return
+		}
+		finish(file.Props.Size, result)
+	}()
 	ttl := c.settings.UploadSessionTTL(ctx)
 	session := &fs.UploadSession{
 		Props:  file.Props.Copy(),

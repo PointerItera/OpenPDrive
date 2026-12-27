@@ -126,7 +126,7 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 		policy *ent.StoragePolicy
 	)
 	if req.ImportFrom == nil {
-		policy, err = f.getPreferredPolicy(ctx, ancestor)
+		policy, err = f.selectPolicy(ctx, ancestor, req.Props)
 	} else {
 		policy, err = f.storagePolicyClient.GetPolicyByID(ctx, req.Props.PreferredStoragePolicy)
 	}

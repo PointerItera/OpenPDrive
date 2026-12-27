@@ -15,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/operations"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cache"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/balance"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/encrypt"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/eventhub"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
@@ -677,6 +678,10 @@ func (f *DBFS) generateEncryptMetadata(ctx context.Context, uploadRequest *fs.Up
 
 // getPreferredPolicy tries to get the preferred storage policy for the given file.
 func (f *DBFS) getPreferredPolicy(ctx context.Context, file *File) (*ent.StoragePolicy, error) {
+	return f.selectPolicy(ctx, file, nil)
+}
+
+func (f *DBFS) selectPolicy(ctx context.Context, file *File, upload *fs.UploadProps) (*ent.StoragePolicy, error) {
 	ownerGroup := file.Owner().Edges.Group
 	if ownerGroup == nil {
 		return nil, fmt.Errorf("owner group not loaded")
@@ -696,6 +701,21 @@ func (f *DBFS) getPreferredPolicy(ctx context.Context, file *File) (*ent.Storage
 	}
 	if id > 0 {
 		return sc.GetPolicyByID(ctx, id)
+	}
+	// Explicit moves and administrator-defined pools (including pins) take
+	// precedence. Directory listings, reads and imports never consume a turn.
+	if upload != nil && (upload.EntityType == nil || *upload.EntityType == types.EntityTypeVersion) {
+		id, err = balance.Uploads.Pick(ownerGroup.ID, ownerGroup.StoragePolicyID, upload.Size)
+		if err != nil {
+			return nil, serializer.NewError(serializer.CodeIOFailed, err.Error(), nil)
+		}
+		if id != 0 {
+			p, err := sc.GetPolicyByID(context.WithValue(ctx, inventory.SkipStoragePolicyCache{}, true), id)
+			if err != nil || !balance.Eligible(p) {
+				return nil, serializer.NewError(serializer.CodeIOFailed, balance.ErrUnavailable.Error(), err)
+			}
+			return p, nil
+		}
 	}
 	groupPolicy, err := sc.GetByGroup(ctx, ownerGroup)
 	if err != nil {

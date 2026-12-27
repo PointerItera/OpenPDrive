@@ -79,10 +79,14 @@ type (
 )
 
 func (service *TestNodeService) Test(c *gin.Context) error {
-	dep := dependency.FromContext(c)
+	return PingStorageNode(c, dependency.FromContext(c), service.Node)
+}
+
+// PingStorageNode uses the authenticated round trip, including the slave's callback.
+func PingStorageNode(c context.Context, dep dependency.Dep, n *ent.Node) error {
 	settings := dep.SettingProvider()
 
-	slave, err := url.Parse(service.Node.Server)
+	slave, err := url.Parse(n.Server)
 	if err != nil {
 		return serializer.NewError(serializer.CodeParamErr, "Failed to parse node URL", err)
 	}
@@ -94,19 +98,24 @@ func (service *TestNodeService) Test(c *gin.Context) error {
 	bodyByte, _ := json.Marshal(body)
 
 	r := dep.RequestClient()
-	res, err := r.Request(
+	response := r.Request(
 		"POST",
 		routes.SlavePingRoute(slave),
 		bytes.NewReader(bodyByte),
+		request.WithContext(c),
 		request.WithTimeout(time.Duration(10)*time.Second),
 		request.WithCredential(
-			auth.HMACAuth{SecretKey: []byte(service.Node.SlaveKey)},
+			auth.HMACAuth{SecretKey: []byte(n.SlaveKey)},
 			int64(settings.SlaveRequestSignTTL(c)),
 		),
-		request.WithSlaveMeta(int(service.Node.ID)),
+		request.WithSlaveMeta(n.ID),
 		request.WithMasterMeta(settings.SiteBasic(c).ID, primaryURL),
 		request.WithCorrelationID(),
-	).CheckHTTPResponse(http.StatusOK).DecodeResponse()
+	).CheckHTTPResponse(http.StatusOK)
+	if response.Err != nil && response.Response != nil {
+		response.Response.Body.Close()
+	}
+	res, err := response.DecodeResponse()
 
 	if err != nil {
 		return serializer.NewError(serializer.CodeParamErr, "Failed to connect to node: "+err.Error(), nil)

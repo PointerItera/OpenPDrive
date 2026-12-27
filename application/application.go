@@ -18,6 +18,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/crontab"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/balance"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver/onedrive"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
@@ -82,6 +83,11 @@ func (s *server) Start() error {
 
 	// TODO: make sure redis is connected in dep before user traffic.
 	if s.config.System().Mode == conf.MasterMode {
+		uploads, err := balance.New(os.Getenv("OPD_UPLOAD_BALANCE"))
+		if err != nil {
+			return fmt.Errorf("invalid OPD_UPLOAD_BALANCE: %w", err)
+		}
+		balance.Uploads = uploads
 		s.dbClient = s.dep.DBClient()
 		ctx, cancel := context.WithCancel(context.WithValue(context.Background(), logging.LoggerCtx{}, s.logger))
 		defer cancel()
@@ -142,6 +148,9 @@ func (s *server) Start() error {
 		// Start node pool
 		if _, err := s.dep.NodePool(context.Background()); err != nil {
 			return err
+		}
+		if uploads != nil {
+			go s.monitorUploads(ctx, uploads)
 		}
 	} else {
 		s.dep.SlaveQueue(context.Background()).Start()
